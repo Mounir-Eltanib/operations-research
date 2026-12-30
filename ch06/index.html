@@ -1,0 +1,374 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Transportation Model</title>
+<link rel="stylesheet" href="../lib/engine.css">
+<link rel="expect" href="#bar" blocking="render"><!-- hold the first frame until the player exists, so the page transition can run -->
+<style>
+  /* Keep the practice answers clear of the tableau drawn behind the screen card. */
+  .card.screen .prompt { max-width: 1260px; }
+  .card.screen .body { max-width: 600px; }
+  .card.screen .fb { max-width: 600px; }
+  /* The long option labels otherwise take the whole auto body track and squeeze the prompt to zero width. */
+  #ui .card.band.quiz { grid-template-columns: 108px minmax(360px, 1fr) minmax(0, 1fr) auto; }
+  #ui .card.band.quiz .body { min-width: 0; }
+</style>
+</head>
+<body>
+<script src="../lib/engine.js"></script>
+<script src="audio/en/timings.js"></script>
+<script>
+'use strict';
+/* 195.384 s voice + 3 x 15 s of questions + 14 x 0.6 s of holds = 248.8 s = 4.15 min -> 4 minutes. */
+const CHAPTER = { number: 6, title: 'The Transportation Model', minutes: 4 };
+
+/* ---------- chapter drawing helpers ---------- */
+const TEAL = '#1f7a8c', RED = '#c1443b', GREEN = '#2f7d4f';
+const txt = (p, str, x, y, t0, o = {}) => {
+  const e = T(p, str, { x, y, size: o.size || 28, fill: o.fill || COL.chalk,
+    font: o.font || UI, weight: o.weight || 500, anchor: o.anchor || 'start', o: 0 });
+  show(e, t0, o.dur ?? .5); return e;
+};
+const mtxt = (p, str, x, y, t0, o = {}) => txt(p, str, x, y, t0, { ...o, font: MATH });
+
+/* One verified example, shared by every beat. Nothing on stage is invented elsewhere. */
+const SUPPLY = [20, 30], DEMAND = [15, 25, 10];
+const COSTS = [[3, 1, 4], [2, 5, 2]];
+const NW = [[15, 5, 0], [0, 20, 10]];
+const IMPROVED = [[0, 20, 0], [15, 5, 10]];
+const NW_TALLY = [[NW[0][0], COSTS[0][0]], [NW[0][1], COSTS[0][1]],
+                  [NW[1][1], COSTS[1][1]], [NW[1][2], COSTS[1][2]]];
+const NEW_TALLY = [[IMPROVED[0][1], COSTS[0][1]], [IMPROVED[1][0], COSTS[1][0]],
+                   [IMPROVED[1][1], COSTS[1][1]], [IMPROVED[1][2], COSTS[1][2]]];
+
+/* Tableau geometry: the cost sits above the shipment in every cell, so a strike can run between them. */
+const X0 = 130, LABW = 132, CW = 190, SUPW = 140;
+const TABLE_Y = 205, HEADH = 62, ROWH = 132, DEMH = 66;
+const colX = c => X0 + LABW + CW * c;
+const cellX = c => colX(c) + CW / 2;
+const rowY = r => TABLE_Y + HEADH + ROWH * r;
+const supplyX = colX(3) + SUPW / 2;
+const demandY = rowY(2) + 46;
+
+const slash = (x, y, w, h) => `M${x + 8} ${y + h - 16}L${x + w - 8} ${y + 16}`;
+
+/* Draw the same eight-column tableau wherever it is needed. All numerals come from the arrays above. */
+function makeTable(parent, opts = {}) {
+  const g = G(parent, opts.slide ? { x: opts.slide, o: 0 } : {});
+  if (opts.slide != null) tw(g, { x: 0, o: 1 }, opts.gridAt ?? .2, .8, out);
+  const gridAt = opts.gridAt ?? .2;
+  const costsAt = opts.costsAt ?? gridAt + 1;
+  const supAt = opts.supAt ?? gridAt + 1.4;
+  const demAt = opts.demAt ?? gridAt + 1.8;
+  const sup = opts.supplies || SUPPLY, dem = opts.demands || DEMAND;
+  const costs = opts.costs || COSTS, ships = opts.ships || NW;
+  const bottom = TABLE_Y + HEADH + 2 * ROWH + DEMH;
+
+  const back = mk('rect', { x: X0 - 18, y: TABLE_Y - 18, width: colX(3) + SUPW - X0 + 36,
+    height: bottom - TABLE_Y + 36, rx: 16, fill: COL.panel, stroke: COL.rule, 'stroke-width': 2 }, g);
+  put(back, { o: 0 }); show(back, gridAt, .45);
+  let d = '';
+  for (let c = 0; c <= 4; c++) { const x = c < 4 ? colX(c) : colX(3) + SUPW; d += `M${x} ${TABLE_Y}V${bottom}`; }
+  [TABLE_Y, TABLE_Y + HEADH, TABLE_Y + HEADH + ROWH, TABLE_Y + HEADH + 2 * ROWH, bottom].forEach(y => { d += `M${X0} ${y}H${colX(3) + SUPW}`; });
+  draw(path(g, d, { stroke: COL.rule, 'stroke-width': 2 }, { d: 0 }), gridAt + .08, .6);
+
+  ['Dest 1', 'Dest 2', 'Dest 3'].forEach((s, c) =>
+    txt(g, s, cellX(c), TABLE_Y + 42, gridAt + .2 + c * .06, { size: 24, anchor: 'middle', weight: 600, fill: TEAL }));
+  txt(g, 'Supply', supplyX, TABLE_Y + 42, gridAt + .4, { size: 24, anchor: 'middle', weight: 600, fill: TEAL });
+  ['Source 1', 'Source 2'].forEach((s, r) =>
+    txt(g, s, X0 + 14, rowY(r) + 74, gridAt + .4 + r * .06, { size: 23, weight: 600, fill: TEAL }));
+  txt(g, 'Demand', X0 + 14, demandY, gridAt + .55, { size: 23, weight: 600, fill: TEAL });
+  sup.forEach((v, r) => mtxt(g, String(v), supplyX, rowY(r) + 104, supAt + r * .35,
+    { size: 44, anchor: 'middle', weight: 700, fill: TEAL }));
+  dem.forEach((v, c) => mtxt(g, String(v), cellX(c), demandY, demAt + c * .3,
+    { size: 38, anchor: 'middle', weight: 700, fill: TEAL }));
+  for (let r = 0; r < 2; r++) for (let c = 0; c < 3; c++)
+    mtxt(g, String(costs[r][c]), colX(c) + 18, rowY(r) + 42, costsAt + r * .08 + c * .05,
+      { size: 26, weight: 700, fill: RED });
+
+  const shipEls = [[], []];
+  for (let r = 0; r < 2; r++) for (let c = 0; c < 3; c++) {
+    const value = ships[r][c], at = opts.shipAt ? opts.shipAt[r][c] : gridAt + .6;
+    const e = T(g, value ? String(value) : '', { x: cellX(c), y: rowY(r) + 104, size: 44,
+      font: MATH, fill: GREEN, weight: 700, anchor: 'middle', o: 0 });
+    if (value && (at == null || typeof at === 'number')) show(e, at ?? gridAt + .6, .45);
+    shipEls[r][c] = e;
+  }
+  if (opts.basicAt != null) {
+    const plan = opts.basicPlan || NW, used = [];
+    for (let r = 0; r < 2; r++) for (let c = 0; c < 3; c++) if (plan[r][c]) used.push([r, c]);
+    used.forEach(([r, c], i) => {
+      const e = mk('rect', { x: colX(c) + 6, y: rowY(r) + 6, width: CW - 12, height: ROWH - 12,
+        rx: 10, fill: 'none', stroke: GREEN, 'stroke-width': 3.5 }, g);
+      put(e, { o: 0 }); show(e, opts.basicAt + i * .12, .5);
+    });
+  }
+  return { g, shipEls };
+}
+
+/* A satisfied line is tinted and crossed between the cost and the shipment, never through a numeral. */
+function strikeCols(p, cols, at) {
+  cols.forEach((c, i) => {
+    const tint = mk('rect', { x: colX(c), y: TABLE_Y, width: CW, height: HEADH + 2 * ROWH + DEMH,
+      fill: TEAL, 'fill-opacity': .07 }, p);
+    put(tint, { o: 0 }); show(tint, at + i * .15, .45);
+    for (let r = 0; r < 2; r++)
+      draw(path(p, slash(colX(c) + 8, rowY(r) + 8, CW - 16, ROWH - 16),
+        { stroke: TEAL, 'stroke-width': 3, 'stroke-opacity': .8 }, { d: 0 }), at + i * .15, .5);
+    [TABLE_Y, rowY(2)].forEach((y, k) => draw(path(p, slash(colX(c), y, CW, k ? DEMH : HEADH),
+      { stroke: TEAL, 'stroke-width': 3, 'stroke-opacity': .8 }, { d: 0 }), at + i * .15, .5));
+  });
+}
+function strikeRows(p, rows, at) {
+  rows.forEach((r, i) => {
+    const tint = mk('rect', { x: X0, y: rowY(r), width: colX(3) + SUPW - X0, height: ROWH,
+      fill: TEAL, 'fill-opacity': .07 }, p);
+    put(tint, { o: 0 }); show(tint, at + i * .15, .45);
+    for (let c = 0; c < 3; c++)
+      draw(path(p, slash(colX(c) + 8, rowY(r) + 8, CW - 16, ROWH - 16),
+        { stroke: TEAL, 'stroke-width': 3, 'stroke-opacity': .8 }, { d: 0 }), at + i * .15, .5);
+    [X0, colX(3)].forEach((x, k) => draw(path(p, slash(x, rowY(r), k ? SUPW : LABW, ROWH),
+      { stroke: TEAL, 'stroke-width': 3, 'stroke-opacity': .8 }, { d: 0 }), at + i * .15, .5));
+  });
+}
+
+/* Both totals panels are built from the same product pairs, so every line agrees with the tableau. */
+function tallyPanel(p, x, y, rows, times, heading) {
+  const g = G(p, { o: 0 }); show(g, times[0], .4);
+  txt(g, heading, x, y, times[0], { size: 25, weight: 700, fill: RED });
+  rows.forEach(([units, cost], i) => {
+    const at = times[i] + .25;
+    mtxt(g, `${units} × ${cost} =`, x, y + 62 + i * 62, at, { size: 34 });
+    mtxt(g, String(units * cost), x + 400, y + 62 + i * 62, at, { size: 34, anchor: 'end', weight: 700, fill: RED });
+  });
+  return g;
+}
+function costBadge(p, x, y, label, value, at, colour) {
+  const g = G(p, { x, y, o: 0, s: .94 });
+  mk('rect', { x: 0, y: 0, width: 420, height: 92, rx: 18, fill: colour, 'fill-opacity': .12,
+    stroke: colour, 'stroke-width': 2.5 }, g);
+  txt(g, label, 20, 34, 0, { size: 23, weight: 600, fill: colour });
+  mtxt(g, String(value), 400, 72, 0, { size: 48, anchor: 'end', weight: 700, fill: colour });
+  tw(g, { o: 1, s: 1 }, at, .6, out);
+  return g;
+}
+/* One cell flips from the exact old count to the exact new count while it is invisible. */
+function rewriteShip(e, next, t0, dur = .9) {
+  const old = e.textContent; let shown = old;
+  prog(q => {
+    const value = q < .5 ? old : next, opacity = q < .5 ? 1 - q / .5 : (q - .5) / .5;
+    if (value !== shown) { e.textContent = value; shown = value; }
+    if (st(e).o !== opacity) put(e, { o: opacity });
+  }, t0, dur, lin);
+}
+
+/* ---------- beats: [id, title, run(m, D), { ask }?] ---------- */
+const BEATS = [
+  ['intro', 'Title', (m, D) => {
+    const g = G(scene, { o: 0, y: 24 });
+    txt(g, 'UNIT 6', 800, 300, m('title'), { size: 30, fill: COL.dim, anchor: 'middle' });
+    txt(g, 'CHAPTER 6', 800, 352, m('title') + .1, { size: 32, fill: TEAL, anchor: 'middle', weight: 700 });
+    txt(g, 'The Transportation Model', 800, 462, m('title') + .2, { size: 66, anchor: 'middle', weight: 600 });
+    txt(g, 'Move goods from sources to destinations, then find the cheapest legal plan',
+      800, 556, m('title') + .5, { size: 31, fill: COL.dim, anchor: 'middle' });
+    tw(g, { o: 1, y: 0 }, m('title') + .1, 1);
+    hide(g, D - .9, .8);
+  }],
+
+  ['problem', 'The tableau', (m) => {
+    const p = panel(0);
+    header(p, 'THE TRANSPORTATION TABLEAU', .2, 150, 132);
+    makeTable(p, { gridAt: .2, costsAt: m('costs'), supAt: m('setup') + 1.8, demAt: m('setup') + 5.4,
+      ships: [[0, 0, 0], [0, 0, 0]] });
+    txt(p, '20 + 30 = 50 supplied', 1080, 285, m('setup') + 1.9, { size: 27, fill: TEAL });
+    txt(p, '15 + 25 + 10 = 50 needed', 1080, 337, m('setup') + 5.5, { size: 27, fill: TEAL });
+    txt(p, 'Balanced: 50 = 50', 1080, 410, m('setup') + 10.2, { size: 36, weight: 700, fill: TEAL });
+    txt(p, 'Red numbers are unit costs', 1080, 490, m('costs') + .4, { size: 25, fill: RED });
+    txt(p, 'Minimise total cost', 1080, 560, m('goal'), { size: 38, weight: 700, fill: RED });
+  }],
+
+  ['nw1', 'First shipment', (m) => {
+    const p = panel(0);
+    header(p, 'NORTH-WEST CORNER · START AT THE TOP LEFT', .2, 150, 132);
+    makeTable(p, { gridAt: .2, costsAt: .5, supAt: .7, demAt: .9,
+      shipAt: [[m('fill11'), null, null], [null, null, null]] });
+    txt(p, 'Take the smaller number', 1080, 310, m('fill11') - .8, { size: 28, fill: COL.dim });
+    mtxt(p, 'min(20, 15) = 15', 1080, 372, m('fill11'), { size: 38, fill: GREEN, weight: 700 });
+    strikeCols(p, [0], m('cross1'));
+    txt(p, 'Destination 1 is full', 1080, 470, m('cross1') + .25, { size: 30, fill: TEAL, weight: 600 });
+  }],
+
+  ['nw2', 'Second shipment', (m) => {
+    const p = panel(0);
+    header(p, 'NORTH-WEST CORNER · MOVE RIGHT', .2, 150, 132);
+    makeTable(p, { gridAt: .2, costsAt: .5, supAt: .7, demAt: .9,
+      shipAt: [[.35, m('fill12'), null], [null, null, null]] });
+    strikeCols(p, [0], .3);
+    mtxt(p, '20 − 15 = 5 left', 1080, 340, m('fill12') - .5, { size: 34, fill: GREEN, weight: 700 });
+    strikeRows(p, [0], m('cross2'));
+    txt(p, 'Source 1 is empty', 1080, 470, m('cross2') + .25, { size: 30, fill: TEAL, weight: 600 });
+  }],
+
+  ['nw3', 'Third shipment', (m) => {
+    const p = panel(0);
+    header(p, 'NORTH-WEST CORNER · STEP DOWN', .2, 150, 132);
+    makeTable(p, { gridAt: .2, costsAt: .5, supAt: .7, demAt: .9,
+      shipAt: [[.35, .4, null], [null, m('fill22'), null]] });
+    strikeCols(p, [0], .3); strikeRows(p, [0], .35);
+    mtxt(p, '25 − 5 = 20 still needed', 1080, 340, m('fill22') - .5,
+      { size: 32, fill: GREEN, weight: 700 });
+    strikeCols(p, [1], m('cross3'));
+    txt(p, 'Destination 2 is full', 1080, 470, m('cross3') + .25, { size: 30, fill: TEAL, weight: 600 });
+  }],
+
+  ['nw4', 'Last shipment', (m) => {
+    const p = panel(0);
+    header(p, 'NORTH-WEST CORNER · THE LAST CELL', .2, 150, 132);
+    makeTable(p, { gridAt: .2, costsAt: .5, supAt: .7, demAt: .9,
+      shipAt: [[.35, .4, null], [null, .45, m('fill23')]], basicAt: m('basic') });
+    strikeCols(p, [0, 1], .3); strikeRows(p, [0], .35);
+    mtxt(p, 'min(10, 10) = 10', 1080, 340, m('fill23'), { size: 36, fill: GREEN, weight: 700 });
+    txt(p, 'Four cells are used: rows + columns − 1', 1080, 460, m('basic') + .3,
+      { size: 25, fill: TEAL });
+    txt(p, 'Every total is met', 1080, 530, m('basic') + 1.1, { size: 30, fill: GREEN, weight: 700 });
+  }],
+
+  ['cost', 'Cost of the start', (m) => {
+    const p = panel(0);
+    header(p, 'ADD ONE LINE PER USED CELL', .2, 150, 132);
+    makeTable(p, { gridAt: .2, costsAt: .45, supAt: .55, demAt: .65, basicAt: .8 });
+    strikeCols(p, [0, 1], .3); strikeRows(p, [0], .35);
+    tallyPanel(p, 1080, 250, NW_TALLY, [m('tab11'), m('tab12'), m('tab22'), m('tab23')], 'STARTING COST');
+    costBadge(p, 1080, 565, 'Starting cost', 170, m('total'), RED);
+  }],
+
+  ['q1', 'Quick check', () => {
+    const p = panel(0);
+    header(p, 'READ THE STARTING PLAN', .2, 150, 132);
+    const tb = makeTable(p, { gridAt: .2, costsAt: .45, supAt: .55, demAt: .65, basicAt: .8 });
+    S.q1Busiest = tb.shipEls[1][1];
+  }, { ask: done => quiz(BAND, [{
+    id: 'c-busiest-lane',
+    prompt: ['Which lane carries the most units in the starting plan?'],
+    build: choice([
+      ['Source 1 → Destination 1, 15 units'],
+      ['Source 1 → Destination 2, 5 units'],
+      ['Source 2 → Destination 2, 20 units'],
+      ['Source 2 → Destination 3, 10 units']
+    ], 2,
+      'Source 2 → Destination 2 carries 20 units, the largest shipment in the starting plan.',
+      ['That lane carries 15 units. Look for the largest green number in the tableau.',
+       'Only 5 units go on that lane. Look for the largest green number in the tableau.',
+       'That lane carries 10 units. The busiest lane holds 20.'],
+      () => pulseFx(S.q1Busiest))
+  }], done) }],
+
+  ['improve', 'One improvement', (m) => {
+    const p = panel(0);
+    header(p, 'CHECK THE EMPTY LANES', .2, 150, 132);
+    const tb = makeTable(p, { gridAt: .2, costsAt: .45, supAt: .55, demAt: .65 });
+    const glow = G(p, { x: cellX(0), y: rowY(1) + ROWH / 2, o: 0, s: .9 });
+    mk('rect', { x: -CW / 2 + 6, y: -ROWH / 2 + 6, width: CW - 12, height: ROWH - 12,
+      rx: 10, fill: 'none', stroke: TEAL, 'stroke-width': 4 }, glow);
+    tw(glow, { o: 1, s: 1 }, m('cheap'), .5, out);
+    pulse(glow, m('cheap') + .7, 1.06);
+    txt(p, 'Cheap empty lane: 2 per unit', 1080, 300, m('cheap') + .2, { size: 26, fill: TEAL, weight: 600 });
+    [[0, 0, '−'], [0, 1, '+'], [1, 1, '−'], [1, 0, '+']].forEach(([r, c, sign], i) => {
+      const chip = G(p, { x: colX(c) + CW - 32, y: rowY(r) + 30, o: 0 });
+      mk('circle', { r: 16, fill: COL.board, stroke: TEAL, 'stroke-width': 2 }, chip);
+      txt(chip, sign, 0, 9, 0, { size: 26, anchor: 'middle', weight: 700, fill: TEAL });
+      show(chip, m('loop') + i * .12, .4);
+    });
+    [[0, 0], [0, 1], [1, 0], [1, 1]].forEach(([r, c]) =>
+      rewriteShip(tb.shipEls[r][c], IMPROVED[r][c] ? String(IMPROVED[r][c]) : '', m('loop') + .25));
+    txt(p, 'Move 15 units around a loop', 1080, 380, m('loop') + .1, { size: 27, fill: TEAL });
+    const badge = G(p, { x: 1080, y: 500, o: 0, s: .92 });
+    mk('rect', { x: 0, y: 0, width: 420, height: 76, rx: 18, fill: GREEN, 'fill-opacity': .13,
+      stroke: GREEN, 'stroke-width': 2.5 }, badge);
+    txt(badge, '5 saved per unit', 210, 50, 0, { size: 29, anchor: 'middle', weight: 700, fill: GREEN });
+    tw(badge, { o: 1, s: 1 }, m('save'), .6, out);
+  }],
+
+  ['cost95', 'Cost of the new plan', (m) => {
+    const p = panel(0);
+    header(p, 'SAME TOTALS · LOWER COST', .2, 150, 132);
+    makeTable(p, { gridAt: .2, costsAt: .45, supAt: .55, demAt: .65, basicAt: .5, basicPlan: IMPROVED,
+      ships: IMPROVED });
+    tallyPanel(p, 1080, 195, NEW_TALLY,
+      [m('tally95'), m('tally95') + .6, m('tally95') + 1.2, m('tally95') + 1.8], 'NEW COST');
+    const oldBadge = costBadge(p, 1080, 520, 'Starting cost', 170, .4, RED);
+    draw(path(p, `M${1100} ${592}L${1480} ${540}`, { stroke: RED, 'stroke-width': 5 }, { d: 0 }), m('drop'), .5);
+    txt(p, 'Totals unchanged', 1080, 495, m('newplan') + .4, { size: 26, fill: TEAL });
+    costBadge(p, 1080, 620, 'New cost', 95, m('drop') + .35, RED);
+    const saved = G(p, { x: 1450, y: 770, o: 0, s: .9 });
+    mk('rect', { x: -140, y: -34, width: 280, height: 68, rx: 18, fill: GREEN, 'fill-opacity': .14,
+      stroke: GREEN, 'stroke-width': 2.5 }, saved);
+    txt(saved, 'saved 75', 0, 12, 0, { size: 30, anchor: 'middle', weight: 700, fill: GREEN });
+    tw(saved, { o: 1, s: 1 }, m('drop') + .6, .55, out);
+  }],
+
+  ['q2', 'Second quick check', () => {
+    const p = panel(0);
+    header(p, 'COMPARE THE TWO TOTALS', .2, 150, 132);
+    S.q2Start = costBadge(p, 300, 340, 'Starting cost', 170, .4, RED);
+    txt(p, 'minus', 790, 390, .6, { size: 30, fill: COL.dim, anchor: 'middle' });
+    S.q2New = costBadge(p, 860, 340, 'New plan', 95, .55, GREEN);
+    txt(p, 'How much cheaper is the new plan?', 800, 530, .8,
+      { size: 30, fill: COL.dim, anchor: 'middle' });
+  }, { ask: done => quiz(BAND, [{
+    id: 'c-savings',
+    prompt: ['The start cost 170. The new plan costs 95. How much did we save?'],
+    build: blanks([{ parts: ['170 − 95 = ', { box: '75' }],
+      why: 'Subtract the new total from the start: 170 − 95 = 75.',
+      hint: 'Count back from 170 to 95, or notice that 15 units each saved 5.',
+      fx: () => { pulseFx(S.q2Start); pulseFx(S.q2New); } }])
+  }], done) }],
+
+  ['wrap', 'Takeaways', (m) => {
+    const p = panel(0);
+    [['The north-west-corner rule gives a starting plan, and ignores the costs.', 'w1'],
+     ['Crossing out a satisfied row or column keeps every total legal.', 'w2'],
+     ['A start is not an optimum: check empty lanes and shift toward cheaper ones.', 'w3']]
+      .forEach(([s, mark], i) => {
+        const g = G(p, { x: -28, y: 250 + i * 170, o: 0 });
+        mk('rect', { x: 100, y: -62, width: 1300, height: 120, rx: 18,
+          fill: COL.panel, stroke: COL.rule, 'stroke-width': 2 }, g);
+        mk('circle', { cx: 142, cy: -8, r: 30, fill: TEAL }, g);
+        txt(g, String(i + 1), 142, 3, 0, { size: 32, anchor: 'middle', weight: 700, fill: COL.board });
+        txt(g, s, 196, 0, 0, { size: 35, weight: 600, fill: i === 2 ? GREEN : COL.chalk });
+        tw(g, { o: 1, x: 0 }, m(mark), .65, out);
+      });
+  }],
+
+  ['final1', 'Practice', (m) => {
+    const p = panel(0);
+    const grid = G(p, { x: 700, y: 160, s: .78, o: 0 });
+    makeTable(grid, { supplies: [12, 18], demands: [8, 14, 8], costs: [[4, 2, 6], [3, 5, 1]],
+      ships: [[0, 0, 0], [0, 0, 0]], gridAt: .2, costsAt: .4, supAt: .6, demAt: .8 });
+    tw(grid, { x: 520, o: 1 }, m('practice'), .9, out);
+  }, { ask: done => quiz(SCREEN, [{
+    id: 'p-costs',
+    prompt: ['A fresh grid is behind this card: supplies 12 and 18; demands 8, 14 and 8.',
+      h('br'), 'Unit costs are 4, 2, 6 in the first row and 3, 5, 1 in the second.',
+      h('br'), 'Give the north-west-corner start and the best cost.'],
+    build: blanks([
+      { parts: ['North-west-corner start = ', { box: '98' }],
+        why: 'Ignore costs: 8 to Dest 1, then 4 to Dest 2, then 10 to Dest 2 and 8 to Dest 3. ' +
+             'Cost = 8 × 4 + 4 × 2 + 10 × 5 + 8 × 1 = 98.',
+        hint: 'Take the smaller of the supply left and the demand left, cell by cell, then multiply.' },
+      { parts: ['Best cost = ', { box: '66' }],
+        why: 'Send 8 from Source 2 to Dest 1, 2 to Dest 2 and 8 to Dest 3: ' +
+             '8 × 3 + 2 × 5 + 8 × 1 = 24 + 10 + 8 = 66.',
+        hint: 'The empty Source 2 → Dest 1 lane saves 4 per unit; moving 8 units cuts 32 from 98.' }
+    ])
+  }], done, 'Chapter practice') }],
+
+  ['finish', 'End', () => { panel(0); }, { ask: finishCard }],
+].map(([id, title, run, extra]) => ({ id, title, run, ...extra }));
+
+boot();
+</script>
+</body>
+</html>

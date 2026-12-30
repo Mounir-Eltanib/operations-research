@@ -1,0 +1,439 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Duality in Linear Programming</title>
+<link rel="stylesheet" href="../lib/engine.css">
+<style>
+  /* The long option labels otherwise take the whole auto body track and squeeze the prompt to zero width. */
+  #ui .card.band.quiz { grid-template-columns: 108px minmax(360px, 1fr) minmax(0, 1fr) auto; }
+  #ui .card.band.quiz .body { min-width: 0; }
+</style>
+<link rel="expect" href="#bar" blocking="render"><!-- hold the first frame until the player exists -->
+</head>
+<body>
+<script src="../lib/engine.js"></script>
+<script src="audio/en/timings.js"></script>
+<script>
+'use strict';
+/* 172.3 s of voice + 4 quiz entries x 15 s + 11 x 0.6 s of holds = 238.9 s = 3.98 min -> 4 minutes. */
+const CHAPTER = { number: 4, title: 'Duality in Linear Programming', minutes: 4 };
+
+/* ---------- chapter drawing helpers ---------- */
+/* Colour rule: red = objective value, teal = constraint, green = feasible point / bound bar. */
+const TEAL = '#1f7a8c', RED = '#c1443b', GREEN = '#2f7d4f';
+const PANEL_FILL = '#fffdf7', PANEL_EDGE = '#d8d0b8';
+const PY = 150, PH = 390, PW = 620, PLX = 120, PRX = 860;
+const GY = 505, GK = 38, GLX = 210, GRX = 950;
+const NX0 = 300, NSTEP = 34, NY = 604, BY = 556;
+const bx = v => NX0 + NSTEP * v;                      // number-line value -> stage x
+const gpt = (ox, u, v) => [ox + GK * u, GY - GK * v]; // plot coordinates -> stage coordinates
+
+const note = (p, str, x, y, t0, o = {}) => {
+  const e = T(p, str, { x, y, size: o.size || 26, fill: o.fill || COL.chalk,
+    font: o.font || UI, weight: o.weight || 500, anchor: o.anchor || 'start', o: 0 });
+  show(e, t0, o.dur || .5); return e;
+};
+const mnote = (p, str, x, y, t0, o = {}) => note(p, str, x, y, t0, { ...o, font: MATH });
+
+const pane = (p, x, title, t0, opacity = 1) => {
+  const g = G(p, { o: 0 });
+  mk('rect', { x, y: PY, width: PW, height: PH, rx: 18,
+    fill: PANEL_FILL, stroke: PANEL_EDGE, 'stroke-width': 2 }, g);
+  note(g, title, x + 26, PY + 30, t0 + .15, { size: 22, fill: COL.dim, weight: 700 });
+  tw(g, { o: opacity }, t0, .55);
+  return g;
+};
+const pairPanes = (p, t0, opacity = 1) => {
+  pane(p, PLX, 'PRIMAL', t0, opacity);
+  pane(p, PRX, 'DUAL', t0, opacity);
+};
+
+const graphAxes = (p, ox, t0, xmax, hname, vname) => {
+  const [x0, y0] = gpt(ox, 0, 0), xEnd = gpt(ox, xmax + .25, 0)[0], yTop = gpt(ox, 0, 4.3)[1];
+  const ax = path(p, `M${x0} ${y0}H${xEnd}M${x0} ${y0}V${yTop}`,
+    { stroke: COL.dim, 'stroke-width': 3 }, { d: 0 });
+  draw(ax, t0, .9);
+  const labels = [
+    note(p, hname, xEnd + 8, y0 + 8, t0 + .7, { size: 24, fill: COL.dim }),
+    note(p, vname, x0 - 62, yTop + 50, t0 + .7, { size: 24, fill: COL.dim })
+  ];
+  for (let i = 1; i <= xmax; i++) labels.push(note(p, String(i), gpt(ox, i, 0)[0] - 6, y0 + 25,
+    t0 + .8, { size: 18, fill: COL.faint, font: MATH }));
+  for (let i = 1; i <= 4; i++) labels.push(note(p, String(i), x0 - 26, gpt(ox, 0, i)[1] + 7,
+    t0 + .8, { size: 18, fill: COL.faint, font: MATH }));
+  return labels;
+};
+const seg = (p, ox, a, b, colour, t0, dur = 1, width = 6) => {
+  const A = gpt(ox, a[0], a[1]), B = gpt(ox, b[0], b[1]);
+  const e = path(p, `M${A[0]} ${A[1]}L${B[0]} ${B[1]}`,
+    { stroke: colour, 'stroke-width': width }, { d: 0 });
+  draw(e, t0, dur); return e;
+};
+const shade = (p, ox, pts, colour, t0, op = .18) => {
+  const e = mk('polygon', { points: pts.map(([u, v]) => gpt(ox, u, v).join(',')).join(' '),
+    fill: colour, 'fill-opacity': op }, p);
+  put(e, { o: 0 }); show(e, t0, .7); return e;
+};
+const valueDot = (p, ox, uv, label, t0, colour = GREEN, side = 'right', dy = -16) => {
+  const [x, y] = gpt(ox, uv[0], uv[1]);
+  const g = G(p, { x, y, o: 0 });
+  mk('circle', { cx: 0, cy: 0, r: 9, fill: colour, stroke: COL.board, 'stroke-width': 2 }, g);
+  if (label) note(g, label, side === 'right' ? 18 : -18, dy, t0 + .15,
+    { size: 22, fill: colour, font: MATH, anchor: side === 'right' ? 'start' : 'end' });
+  show(g, t0, .5); return g;
+};
+const cornerDots = (p, ox, pts, t0) => pts.forEach((uv, i) => {
+  const [x, y] = gpt(ox, uv[0], uv[1]);
+  const g = G(p, { x, y, o: 0 });
+  mk('circle', { cx: 0, cy: 0, r: 7, fill: GREEN }, g);
+  show(g, t0 + i * .25, .4);
+});
+/* A number line under the panels. Red marks are primal corner values; the green bar is a dual bound. */
+const numberStrip = (p, axisT0, barT0, withCap = true) => {
+  const strip = G(p);
+  const axis = path(strip, `M${bx(0)} ${NY}H${bx(30)}`,
+    { stroke: COL.dim, 'stroke-width': 3 }, { d: 0 });
+  draw(axis, axisT0, .8);
+  [0, 6, 12, 18, 24, 30].forEach(v => {
+    const t = path(strip, `M${bx(v)} ${NY}V${NY + 12}`,
+      { stroke: COL.faint, 'stroke-width': 2 }, { d: 0 });
+    draw(t, axisT0 + .2, .5);
+    note(strip, String(v), bx(v), NY + 34, axisT0 + .5,
+      { size: 19, fill: COL.faint, font: MATH, anchor: 'middle' });
+  });
+  [18, 20, 22].forEach(v => {
+    const e = path(strip, `M${bx(v)} ${NY}V${NY - 18}`,
+      { stroke: RED, 'stroke-width': 5 }, { d: 0 });
+    draw(e, axisT0 + .4, .5);
+    note(strip, String(v), bx(v), NY - 24, axisT0 + .8,
+      { size: 19, fill: RED, font: MATH, anchor: 'middle' });
+  });
+  const barLine = mk('line', { x1: bx(0), y1: BY, x2: bx(24), y2: BY,
+    stroke: GREEN, 'stroke-width': 12, 'stroke-linecap': 'round' }, strip);
+  put(barLine, { o: 0 }); show(barLine, barT0, .7);
+  const cap = G(strip, { x: bx(24), y: BY, o: 0 });
+  mk('circle', { cx: 0, cy: 0, r: 9, fill: GREEN }, cap);
+  const capText = T(cap, withCap ? 'ceiling W = 24' : '',
+    { x: -20, y: -46, size: 23, fill: GREEN, weight: 600, anchor: 'end' });
+  show(cap, barT0, .7);
+  return {
+    strip, barLine, cap, capText,
+    move(v) {
+      barLine.setAttribute('x2', bx(v));
+      put(cap, { x: bx(v) });
+      capText.textContent = withCap ? 'ceiling W = ' + Math.round(v) : '';
+    }
+  };
+};
+const numChip = (p, str, x, y, colour, t0) => {
+  const g = G(p, { x, y, o: 0, s: .9 });
+  const w = 44 + str.length * 15;
+  mk('rect', { x: -w / 2, y: -22, width: w, height: 44, rx: 22,
+    fill: COL.board, stroke: colour, 'stroke-width': 2 }, g);
+  T(g, str, { x: 0, y: 9, size: 26, fill: colour, font: MATH, anchor: 'middle' });
+  show(g, t0, .5); tw(g, { s: 1 }, t0 + .2, .4, out);
+  return g;
+};
+const tagGroup = (p, str, x, y, colour, t0) => {
+  const g = G(p, { x, y, o: 0, s: .8 });
+  const w = Math.max(96, str.length * 13);
+  mk('rect', { x: -w / 2, y: -26, width: w, height: 52, rx: 26,
+    fill: COL.board, stroke: colour, 'stroke-width': 3 }, g);
+  T(g, str, { x: 0, y: 9, size: 25, fill: colour, font: MATH, anchor: 'middle' });
+  show(g, t0, .5); tw(g, { s: 1 }, t0 + .2, .4, out);
+  return g;
+};
+const transposeGrid = (p, x, y, t0) => {
+  const g = G(p, { x, y, o: 0, r: 0 });
+  const vals = [[1, 1], [1, 2]];
+  for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) {
+    mk('rect', { x: -46 + j * 46, y: -46 + i * 46, width: 44, height: 44, rx: 6,
+      fill: i === 0 ? '#e8f2f3' : '#d3e7ea', stroke: TEAL, 'stroke-width': 2 }, g);
+    T(g, String(vals[i][j]), { x: -24 + j * 46, y: 9 - 46 + i * 46,
+      size: 28, fill: TEAL, font: MATH, anchor: 'middle' });
+  }
+  show(g, t0, .6);
+  tw(g, { r: 90 }, t0 + .8, 1.6, io);
+  return g;
+};
+/* The finished pictures, reused once both panels are on stage. */
+const primalStill = (p, t0) => {
+  mnote(p, 'max Z = 3x + 5y', 150, 215, t0, { size: 34, fill: RED });
+  mnote(p, 'x + y ≤ 6', 150, 253, t0 + .1, { size: 31, fill: TEAL });
+  mnote(p, 'x + 2y ≤ 8', 150, 291, t0 + .2, { size: 31, fill: TEAL });
+  mnote(p, 'x ≥ 0, y ≥ 0', 150, 329, t0 + .3, { size: 25, fill: TEAL });
+  const axes = graphAxes(p, GLX, t0 + .3, 6, 'x', 'y');
+  const c1 = seg(p, GLX, [2, 4], [6, 0], TEAL, t0 + .5, .8);
+  const c2 = seg(p, GLX, [0, 4], [6, 1], TEAL, t0 + .65, .8);
+  shade(p, GLX, [[0, 0], [6, 0], [4, 2], [0, 4]], GREEN, t0 + .8, .18);
+  return { c1, c2, axes };
+};
+const dualStill = (p, t0) => {
+  mnote(p, 'min W = 6u + 8v', 1190, 215, t0, { size: 30, fill: RED });
+  mnote(p, 'u + v ≥ 3', 1190, 255, t0 + .1, { size: 29, fill: TEAL });
+  mnote(p, 'u + 2v ≥ 5', 1190, 295, t0 + .2, { size: 29, fill: TEAL });
+  mnote(p, 'u ≥ 0, v ≥ 0', 1190, 335, t0 + .3, { size: 25, fill: TEAL });
+  const axes = graphAxes(p, GRX, t0 + .3, 5, 'u', 'v');
+  const d1 = seg(p, GRX, [0, 3], [3, 0], TEAL, t0 + .5, .8);
+  const d2 = seg(p, GRX, [0, 2.5], [5, 0], TEAL, t0 + .65, .8);
+  shade(p, GRX, [[0, 3], [1, 2], [5, 0], [5, 4], [0, 4]], GREEN, t0 + .8, .13);
+  return { d1, d2, axes };
+};
+/* ---------- beats: [id, title, run(m, D), { ask }?] ---------- */
+const BEATS = [
+  ['intro', 'Title', (m, D) => {
+    const g = G(scene, { o: 0, y: 20 });
+    note(g, 'UNIT 2 · CHAPTER 4', 800, 300, m('title'),
+      { size: 28, fill: COL.dim, anchor: 'middle', weight: 700 });
+    note(g, 'Duality in Linear Programming', 800, 410, m('title'),
+      { size: 62, weight: 600, anchor: 'middle' });
+    note(g, 'Every linear program has a companion problem.', 800, 500, m('title') + .5,
+      { size: 32, fill: COL.dim, anchor: 'middle' });
+    tw(g, { o: 1, y: 0 }, m('title'), .9);
+    const halves = G(scene, { o: 0 });
+    const l = mk('rect', { x: 620, y: 610, width: 280, height: 140, rx: 14,
+      fill: PANEL_FILL, stroke: PANEL_EDGE, 'stroke-width': 2 }, halves);
+    const r = mk('rect', { x: 700, y: 610, width: 280, height: 140, rx: 14,
+      fill: PANEL_FILL, stroke: PANEL_EDGE, 'stroke-width': 2 }, halves);
+    put(l, { x: 0, y: 0 }); put(r, { x: 0, y: 0 });
+    show(halves, m('title') + 1.1, .6);
+    tw(l, { x: -260 }, m('title') + 1.5, 1.6, out);
+    tw(r, { x: 260 }, m('title') + 1.5, 1.6, out);
+    hide(g, D - .9, .8);
+  }],
+
+  ['primal', 'The primal problem', (m) => {
+    const p = panel(0);
+    pane(p, PLX, 'PRIMAL · THE ORIGINAL', m('goal'));
+    mnote(p, 'max Z = 3x + 5y', 150, 215, m('goal'), { size: 38, fill: RED });
+    mnote(p, 'x + y ≤ 6', 150, 253, m('c1'), { size: 33, fill: TEAL });
+    mnote(p, 'x + 2y ≤ 8', 150, 291, m('c2'), { size: 33, fill: TEAL });
+    mnote(p, 'x ≥ 0, y ≥ 0', 150, 329, m('nonneg'), { size: 27, fill: TEAL });
+    note(p, 'objective', 700, 215, m('goal') + .3, { size: 22, fill: COL.dim, anchor: 'end' });
+    note(p, 'first limit', 700, 253, m('c1') + .3, { size: 22, fill: COL.dim, anchor: 'end' });
+    note(p, 'second limit', 700, 291, m('c2') + .3, { size: 22, fill: COL.dim, anchor: 'end' });
+    graphAxes(p, GLX, m('c1') - .3, 6, 'x', 'y');
+    seg(p, GLX, [2, 4], [6, 0], TEAL, m('c1'), 1.1);
+    seg(p, GLX, [0, 4], [6, 1], TEAL, m('c2'), 1.1);
+    shade(p, GLX, [[0, 0], [6, 0], [6, 4], [0, 4]], GREEN, m('nonneg'), .06);
+    shade(p, GLX, [[0, 0], [6, 0], [4, 2], [0, 4]], GREEN, m('shape'), .2);
+    cornerDots(p, GLX, [[0, 0], [6, 0], [4, 2], [0, 4]], m('shape') + .6);
+    note(p, 'feasible region', 500, 365, m('shape') + .5,
+      { size: 24, fill: GREEN, anchor: 'end' });
+  }],
+
+  ['dual', 'Build the dual', (m) => {
+    const p = panel(0);
+    pane(p, PLX, 'PRIMAL', m('build'), .85);
+    pane(p, PRX, 'DUAL', m('build'));
+    primalStill(p, m('build'));
+    /* Four moves: tip the grid, swap the two number lists, reverse the signs, switch the direction. */
+    transposeGrid(p, 790, 340, m('transpose'));
+    note(p, 'rows → columns', 790, 410, m('transpose') + 1.1,
+      { size: 23, fill: COL.dim, anchor: 'middle' });
+    const costs = numChip(p, '3, 5', 540, 215, RED, m('build') + .7);
+    const limits = numChip(p, '6, 8', 540, 272, TEAL, m('build') + .9);
+    tw(costs, { x: 1300, y: 215 }, m('swap'), 2.4, io);
+    tw(limits, { x: 1300, y: 272 }, m('swap') + .3, 2.4, io);
+    const le1 = numChip(p, '≤', 1300, 315, TEAL, m('flip'));
+    const le2 = numChip(p, '≤', 1300, 355, TEAL, m('flip') + .2);
+    const limitNote1 = note(p, 'limit 1', 1190, 321, m('flip') + .3, { size: 21, fill: COL.dim });
+    const limitNote2 = note(p, 'limit 2', 1190, 361, m('flip') + .5, { size: 21, fill: COL.dim });
+    tw(le1, { r: 180 }, m('flip') + .5, .9, io);
+    tw(le2, { r: 180 }, m('flip') + .7, .9, io);
+    const largest = numChip(p, 'largest', 1240, 180, RED, m('build') + .4);
+    const smallest = numChip(p, 'smallest', 1400, 180, GREEN, m('build') + .4);
+    tw(largest, { x: 1320, y: 148 }, m('direction'), .55, io);
+    tw(largest, { x: 1400, y: 180 }, m('direction') + .55, .55, io);
+    tw(smallest, { x: 1320, y: 212 }, m('direction'), .55, io);
+    tw(smallest, { x: 1240, y: 180 }, m('direction') + .55, .55, io);
+    hide(costs, m('direction') + .1, .3); hide(limits, m('direction') + .1, .3);
+    [le1, le2, limitNote1, limitNote2].forEach(e => hide(e, m('direction') + .65, .3));
+    hide(largest, m('direction') + 1.2, .4); hide(smallest, m('direction') + 1.2, .4);
+    dualStill(p, m('direction') + 1.1);
+  }],
+
+  ['q1', 'Quick check', () => {
+    const p = panel(0);
+    pairPanes(p, .1, .9);
+    primalStill(p, .2);
+    const du = dualStill(p, .2);
+    S.q1Line = du.d1;
+  }, { ask: done => quiz(BAND, [{
+    id: 'c-dual-constraint',
+    prompt: ['Quick check: which constraint must the dual satisfy for the variable x?'],
+    build: choice([
+      ['u + v ≤ 3'], ['u + v ≥ 3'], ['u + 2v ≥ 5'], ['u + v ≥ 5']
+    ], 1,
+      'The x column of the coefficient grid is (1, 1), so its dual constraint is u + v ≥ 3.',
+      [
+        'Hint: a primal “at most” limit becomes an “at least” constraint. Keep the right-hand side 3.',
+        'That is the constraint paired with y, whose column is (1, 2). Look at the column for x instead.',
+        'Hint: 5 is the cost of y. The first dual limit comes from the cost of x, which is 3.'
+      ], () => { fx(S.q1Line, { c_stroke: GREEN }, 0, .3); fx(S.q1Line, { c_stroke: TEAL }, .3, .4); })
+  }], done) }],
+
+  ['bound', 'A ceiling from the dual', (m) => {
+    const p = panel(0);
+    pairPanes(p, .1, .9);
+    primalStill(p, .2);
+    dualStill(p, .2);
+    const dot = valueDot(p, GRX, [2, 1.5], '(2, 1.5), W = 24', m('feasible'));
+    const strip = numberStrip(p, m('ceiling') - .5, m('ceiling'));
+    const a = gpt(GRX, 2, 1.5), arrow = path(p,
+      `M${a[0] + 8} ${a[1] - 4}L${bx(24)} ${BY - 12}`,
+      { stroke: GREEN, 'stroke-width': 4 }, { d: 0 });
+    draw(arrow, m('ceiling') + .4, 1.1);
+    note(p, 'ceiling', bx(12), BY - 45, m('ceiling') + 1,
+      { size: 24, fill: GREEN, anchor: 'middle', weight: 600 });
+    note(p, 'primal values stay below', bx(15), NY + 58, m('above'),
+      { size: 25, fill: RED, anchor: 'middle' });
+  }],
+  ['boundstory', 'Tightening the ceiling', (m) => {
+    const p = panel(0);
+    pairPanes(p, .1, .9);
+    primalStill(p, .2);
+    dualStill(p, .2);
+    valueDot(p, GRX, [2, 1.5], '(2, 1.5), W = 24', m('loose'), GREEN, 'right', 30);
+    valueDot(p, GRX, [1, 2], '(1, 2), W = 22', m('tighten'));
+    const strip = numberStrip(p, m('loose') + .4, m('highbar'));
+    prog(q => strip.move(24 - 2 * q), m('drop'), 2.2, io);
+    note(p, 'the ceiling drops to 22', bx(15), NY + 58, m('drop'),
+      { size: 25, fill: GREEN, anchor: 'middle', weight: 600 });
+  }],
+
+  ['q2', 'Second quick check', () => {
+    const p = panel(0);
+    pairPanes(p, .1, .9);
+    primalStill(p, .2);
+    dualStill(p, .2);
+    valueDot(p, GRX, [2, 1.5], '(2, 1.5), W = 24', .3, GREEN, 'right', 30);
+    const strip = numberStrip(p, .25, .4);
+    S.q2Cap = strip.cap;
+  }, { ask: done => quiz(BAND, [{
+    id: 'c-bound',
+    prompt: ['A feasible dual point gives 24. What does that tell you?'],
+    build: choice([
+      ['The primal optimum is 24'],
+      ['No feasible primal point can have a value above 24'],
+      ['Every feasible primal value is at least 24'],
+      ['The dual optimum is 24']
+    ], 1,
+      'A feasible dual value is a ceiling on the primal maximum; it does not by itself locate the optimum.',
+      [
+        'Hint: a ceiling is an upper bound. The primal might do better than 24 — later we find a ceiling at 22.',
+        'That is the ceiling claim; read the options again and find the one that states it.',
+        'Hint: reverse the comparison. The bound says primal values cannot rise above the ceiling, not start above it.',
+        'Feasible only means allowed. Hint: to be the dual optimum, its value has to be the smallest feasible one.'
+      ], () => pulseFx(S.q2Cap))
+  }], done) }],
+
+  ['certify', 'The certificate', (m) => {
+    const p = panel(0);
+    pairPanes(p, .1, .9);
+    const pr = primalStill(p, .2), du = dualStill(p, .2);
+    du.axes.forEach(l => hide(l, m('equal') - .2, .2));
+    const strip = numberStrip(p, .15, .35, false);
+    strip.move(22);
+    hide(strip.cap, m('equal') - .2, .3);
+    valueDot(p, GLX, [4, 2], '(4, 2)', m('meet'), GREEN, 'right', 4);
+    valueDot(p, GRX, [1, 2], '(1, 2)', m('pair'), GREEN, 'right', 4);
+    const tagP = tagGroup(p, 'Z = 22', 600, 470, RED, m('meet') + .7);
+    const tagD = tagGroup(p, 'W = 22', 1300, 470, RED, m('pair') + .7);
+    tw(tagD, { x: bx(22), y: BY }, m('equal'), 1, io);
+    hide(tagD, m('equal') + 1, .3);
+    tw(tagP, { x: bx(22), y: BY }, m('equal') + 1, .4, io);
+    const merge = G(p, { x: bx(22), y: BY, o: 0 });
+    mk('circle', { cx: 0, cy: 0, r: 18, fill: 'none', stroke: GREEN, 'stroke-width': 6 }, merge);
+    show(merge, m('equal') + 1.35, .25);
+    pulse(merge, m('equal') + 1.6, 1.8);
+    note(p, 'Z = W = 22', bx(22), NY + 58, m('equal') + 1.6,
+      { size: 30, fill: GREEN, anchor: 'middle', weight: 700 });
+    [pr.c1, pr.c2, du.d1, du.d2].forEach((ln, i) => {
+      const t = m('done') + .15 + i * .5;
+      tw(ln, { c_stroke: GREEN, 'a_stroke-width': 11 }, t, .35);
+      tw(ln, { c_stroke: TEAL, 'a_stroke-width': 6 }, t + .35, .35);
+    });
+    note(p, 'feasible + equal = optimal', 800, 700, m('done') + 1.3,
+      { size: 34, fill: GREEN, anchor: 'middle', weight: 700 });
+    du.axes.forEach(l => show(l, m('done') + 1.6, .3));
+  }],
+
+  ['wrap', 'Takeaways', (m) => {
+    const p = panel(0);
+    const bg = G(p, { o: 0 });
+    pane(bg, PLX, 'PRIMAL', .1, 1); pane(bg, PRX, 'DUAL', .1, 1);
+    mnote(bg, 'max Z = 3x + 5y', 150, 220, .2, { size: 30, fill: RED });
+    mnote(bg, 'x + y ≤ 6', 150, 260, .3, { size: 28, fill: TEAL });
+    mnote(bg, 'min W = 6u + 8v', 1190, 220, .2, { size: 30, fill: RED });
+    mnote(bg, 'u + v ≥ 3', 1190, 260, .3, { size: 28, fill: TEAL });
+    tw(bg, { o: .22 }, .1, .6);
+    [['Build the dual: transpose, swap, reverse, switch.', 'w1'],
+     ['Any feasible dual value is a ceiling on the maximum.', 'w2'],
+     ['Equal feasible values certify the optimum.', 'w3'],
+     ['The final simplex row carries the other problem’s numbers.', 'tableau']
+    ].forEach(([s, mark], i) => {
+      const y = 300 + i * 110;
+      const g = G(p, { x: -24, y, o: 0 });
+      mk('circle', { cx: 140, cy: -10, r: 26, fill: TEAL }, g);
+      note(g, String(i + 1), 140, 0, 0,
+        { size: 29, fill: COL.board, anchor: 'middle', weight: 700 });
+      note(g, s, 420, 0, .2, { size: 34, weight: 600 });
+      tw(g, { o: 1, x: 0 }, m(mark), .6);
+    });
+    const strip = G(p, { x: 300, y: 720, o: 0 });
+    mk('rect', { x: 0, y: 0, width: 1000, height: 88, rx: 12,
+      fill: PANEL_FILL, stroke: PANEL_EDGE, 'stroke-width': 2 }, strip);
+    note(strip, 'final simplex row', 24, 36, .4, { size: 24, fill: COL.dim, weight: 600 });
+    note(strip, 'slack 1 → u = 1', 350, 36, .6, { size: 26, fill: TEAL });
+    note(strip, 'slack 2 → v = 2', 660, 36, .8, { size: 26, fill: TEAL });
+    show(strip, m('tableau') + .8, .6);
+  }],
+
+  ['final1', 'Practice', (m) => {
+    const p = panel(0);
+    const bg = G(p, { o: 0 });
+    pane(bg, PLX, 'PRIMAL', .1, 1); pane(bg, PRX, 'DUAL', .1, 1);
+    mnote(bg, 'max Z = 4x + 5y', 150, 240, .2, { size: 30, fill: RED });
+    mnote(bg, 'min W = 7u + 10v', 1190, 240, .2, { size: 30, fill: RED });
+    tw(bg, { o: .25 }, m('practice'), .5);
+  }, { ask: done => quiz(SCREEN, [{
+    id: 'p-build-dual',
+    prompt: ['From max Z = 4x + 5y, x + y ≤ 7, x + 2y ≤ 10, x ≥ 0, y ≥ 0: fill in the dual.'],
+    build: blanks([
+      { parts: ['min W = ', { box: '7' }, 'u + ', { box: '10' }, 'v'],
+        why: 'The right-hand sides 7 and 10 become the costs of u and v in the dual objective.',
+        hint: 'Swap the two right-hand sides of the primal limits into the dual objective.' },
+      { parts: ['u + v ≥ ', { box: '4' }],
+        why: 'The x column (1, 1) meets the x cost 4, so the first dual right-hand side is 4.',
+        hint: 'The constraint paired with x uses the cost of x, which is 4.' },
+      { parts: ['u + 2v ≥ ', { box: '5' }],
+        why: 'The y column (1, 2) meets the y cost 5, so the second dual right-hand side is 5.',
+        hint: 'The constraint paired with y uses the cost of y, which is 5.' }
+    ])
+  }, {
+    id: 'p-certificate',
+    prompt: ['Which pair of points certifies the optimum of that practice problem?'],
+    build: choice([
+      ['Primal (7, 0) with Z = 28; dual (3, 1) with W = 31'],
+      ['Primal (4, 3) with Z = 31; dual (3, 1) with W = 31'],
+      ['Primal (4, 3) with Z = 31; dual (4, 0)'],
+      ['Primal (0, 5) with Z = 25; dual (0, 2.5)']
+    ], 1,
+      'Both points are feasible and their values agree at 31, so neither side can improve.',
+      [
+        'Hint: both points are allowed, but 28 and 31 are different. A certificate needs equal values.',
+        'Hint: check the second dual limit: 4 + 2 × 0 = 4, which is below 5. The dual point is not feasible.',
+        'Hint: check the first dual limit: 0 + 2.5 = 2.5, which is below 4. The dual point is not feasible.'
+      ].slice(0, 3))
+  }], done, 'Chapter practice') }],
+
+  ['finish', 'End', () => { panel(0); }, { ask: finishCard }],
+].map(([id, title, run, extra]) => ({ id, title, run, ...extra }));
+
+boot();
+</script>
+</body>
+</html>

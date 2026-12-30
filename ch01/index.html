@@ -1,0 +1,317 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Convex sets</title>
+<link rel="stylesheet" href="../lib/engine.css">
+<link rel="expect" href="#bar" blocking="render"><!-- hold the first frame until the player exists, so the page transition can run -->
+</head>
+<body>
+<script src="../lib/engine.js"></script>
+<script src="audio/en/timings.js"></script>
+<script>
+'use strict';
+/* 211.296 s of voice + 3 x 15 s of quiz time + 10 x 0.6 s of holds = 262.296 s = 4.37 min -> 4 minutes. */
+const CHAPTER = { number: 1, title: 'Convex sets', minutes: 4 };
+
+/* ---------- chapter drawing helpers ---------- */
+/* Colour rule: teal = boundary or constraint, green = feasible / convex, red = failing case. */
+const TEAL = '#1f7a8c', RED = '#c1443b', GREEN = '#2f7d4f';
+const txt = (p, str, x, y, t0, o = {}) => {
+  const e = T(p, str, { x, y, size: o.size || 30, fill: o.fill || COL.chalk,
+    font: o.font || UI, weight: o.weight || 500, anchor: o.anchor || 'start', o: 0 });
+  show(e, t0, o.dur ?? .5); return e;
+};
+const mtxt = (p, str, x, y, t0, o = {}) => txt(p, str, x, y, t0, { ...o, font: MATH });
+const poly = (p, points, fill, opacity) => mk('polygon', {
+  points: points.map(([x, y]) => `${x},${y}`).join(' '), fill, 'fill-opacity': opacity }, p);
+const shadePoly = (p, points, colour, when, opacity = .15, dur = .7) => {
+  const e = poly(p, points, colour, opacity);
+  put(e, { o: 0 }); show(e, when, dur); return e;
+};
+
+/* A plot in stage coordinates. Maths reads left to right; labels sit beside what they name. */
+function axesPlot(p, scale, ox, oy, t, o = {}) {
+  const X = v => ox + scale * v, Y = v => oy - scale * v;
+  const xmax = o.xmax ?? 5, ymax = o.ymax ?? 4.35;
+  const g = G(p);
+  const ax = path(g, `M${X(0)} ${Y(0)}H${X(xmax)}M${X(0)} ${Y(0)}V${Y(ymax)}`,
+    { stroke: COL.dim, 'stroke-width': 3 }, { d: 0 });
+  draw(ax, t, .9);
+  txt(g, 'x', X(xmax) + 9, Y(0) + 10, t + .7, { size: 28, fill: COL.dim });
+  txt(g, 'y', X(0) - 32, Y(ymax) - 2, t + .7, { size: 28, fill: COL.dim });
+  return { X, Y, g };
+}
+const segPath = (p, X, Y, a, b, colour, when, dur = 1, width = 6) => {
+  const e = path(p, `M${X(a[0])} ${Y(a[1])}L${X(b[0])} ${Y(b[1])}`,
+    { stroke: colour, 'stroke-width': width }, { d: 0 });
+  draw(e, when, dur); return e;
+};
+const plotDot = (p, X, Y, uv, label, when, colour = GREEN, o = {}) => {
+  const g = G(p, { x: X(uv[0]), y: Y(uv[1]), o: 0 });
+  mk('circle', { cx: 0, cy: 0, r: o.r ?? 9, fill: colour, stroke: COL.board, 'stroke-width': 2 }, g);
+  if (label) txt(g, label, o.dx ?? 18, o.dy ?? -16, when + .12,
+    { size: o.size ?? 23, fill: colour, font: o.math === false ? UI : MATH,
+      anchor: o.anchor ?? 'start', weight: 600 });
+  show(g, when, .5); return g;
+};
+const stageDot = (p, xy, label, when, colour = TEAL, o = {}) => {
+  const g = G(p, { x: xy[0], y: xy[1], o: 0 });
+  mk('circle', { cx: 0, cy: 0, r: o.r ?? 10, fill: colour, stroke: COL.board, 'stroke-width': 2 }, g);
+  if (label) txt(g, label, o.dx ?? 18, o.dy ?? -16, when + .12,
+    { size: o.size ?? 24, fill: colour, weight: 700, anchor: o.anchor ?? 'start' });
+  show(g, when, .5); return g;
+};
+
+/* The verified set P = {x >= 0, y >= 0, x + y <= 4, x <= 3}. */
+const P_PTS = [[0, 0], [3, 0], [3, 1], [0, 4]];
+const pShape = (X, Y, pts = P_PTS) => pts.map(([u, v]) => [X(u), Y(v)]);
+
+/* ---------- beats: [id, title, run(m, D), { ask }?] ---------- */
+const BEATS = [
+  ['intro', 'Title', (m, D) => {
+    const g = G(scene, { o: 0, y: 26 });
+    txt(g, 'UNIT 1 · CHAPTER 1', 800, 300, m('title'),
+      { size: 30, fill: COL.dim, weight: 700, anchor: 'middle' });
+    txt(g, 'Convex sets', 800, 430, m('title') + .1,
+      { size: 72, weight: 600, anchor: 'middle' });
+    const rule = path(g, 'M520 480H1080', { stroke: TEAL, 'stroke-width': 5 }, { d: 0 });
+    draw(rule, m('title') + .55, .8);
+    txt(g, 'The segment test, half-planes, corners', 800, 572, m('title') + .8,
+      { size: 34, fill: COL.dim, anchor: 'middle' });
+    tw(g, { o: 1, y: 0 }, m('title') + .05, 1);
+    hide(g, D - .9, .8);
+  }],
+
+  ['meaning', 'The segment test', (m) => {
+    const p = panel(0);
+    const ax = path(p, 'M240 730H1440M240 730V150',
+      { stroke: COL.dim, 'stroke-width': 3 }, { d: 0 });
+    draw(ax, .15, .9);
+    txt(p, 'x', 1450, 740, .8, { size: 26, fill: COL.dim });
+    txt(p, 'y', 210, 160, .8, { size: 26, fill: COL.dim });
+    const region = G(p, { x: 830, y: 450, o: 0 });
+    mk('ellipse', { cx: 0, cy: 0, rx: 430, ry: 250, fill: GREEN,
+      'fill-opacity': .17, stroke: GREEN, 'stroke-width': 4 }, region);
+    show(region, m('points') - .1, .8);
+    const A = [600, 560], B = [1060, 360];
+    stageDot(p, A, 'A', m('points') + .3, TEAL, { dx: -26, dy: 8 });
+    stageDot(p, B, 'B', m('points') + .7, TEAL, { dx: 18, dy: 4 });
+    const seg = path(p, `M${A[0]} ${A[1]}L${B[0]} ${B[1]}`,
+      { stroke: TEAL, 'stroke-width': 7 }, { d: 0 });
+    draw(seg, m('segment'), 1.5);
+    const slider = G(p, { x: A[0], y: A[1], o: 0 });
+    mk('circle', { cx: 0, cy: 0, r: 13, fill: TEAL, stroke: COL.board, 'stroke-width': 3 }, slider);
+    show(slider, m('slide') - .1, .3);
+    prog(q => put(slider, { x: A[0] + (B[0] - A[0]) * q, y: A[1] + (B[1] - A[1]) * q }),
+      m('slide'), 3.4, io);
+    txt(p, 'stays in', 830, 410, m('stays') + .1,
+      { size: 34, fill: GREEN, weight: 700, anchor: 'middle' });
+    pulse(region, m('stays') + .4, 1.35);
+    txt(p, 'convex', 830, 812, m('stays') + 3.2,
+      { size: 38, fill: GREEN, weight: 700, anchor: 'middle' });
+  }],
+
+  ['halfplanes', 'Half-planes overlap', (m) => {
+    const p = panel(0);
+    const l1 = path(p, 'M260 280L1340 610', { stroke: TEAL, 'stroke-width': 6 }, { d: 0 });
+    draw(l1, m('line'), 1.3);
+    shadePoly(p, [[260, 280], [1340, 610], [1340, 790], [260, 790]], TEAL, m('shade'), .13);
+    txt(p, 'one accepted side', 400, 700, m('shade') + .4, { size: 26, fill: TEAL });
+    stageDot(p, [480, 620], 'A', m('shade') + .9, TEAL, { dx: -28, dy: -20 });
+    stageDot(p, [1150, 730], 'B', m('shade') + 1.2, TEAL, { dx: 18, dy: -18 });
+    const inside = path(p, 'M480 620L1150 730', { stroke: TEAL, 'stroke-width': 6 }, { d: 0 });
+    draw(inside, m('shade') + 1.7, 1.8);
+    const l2 = path(p, 'M640 760L1020 170', { stroke: TEAL, 'stroke-width': 6 }, { d: 0 });
+    draw(l2, m('second'), 1.2);
+    shadePoly(p, [[640, 760], [1020, 170], [260, 170], [260, 760]], TEAL, m('second') + .3, .10);
+    txt(p, 'a second accepted side', 290, 240, m('second') + .6, { size: 26, fill: TEAL });
+    shadePoly(p, [[260, 280], [836, 456], [640, 760], [260, 760]], GREEN, m('overlap'), .24);
+    txt(p, 'overlap of convex sets is convex', 800, 852, m('theorem') + .3,
+      { size: 38, fill: GREEN, weight: 700, anchor: 'middle' });
+  }],
+
+  ['region', 'Build P', (m) => {
+    const p = panel(0), g = axesPlot(p, 150, 210, 700, m('axes'), { xmax: 5, ymax: 4.35 });
+    const X = g.X, Y = g.Y;
+    shadePoly(p, [[X(0), Y(0)], [X(5), Y(0)], [X(5), Y(4.3)], [X(0), Y(4.3)]],
+      TEAL, m('first'), .045, .8);
+    txt(p, 'x ≥ 0, y ≥ 0', 1220, 220, m('first') + .3, { size: 36, fill: TEAL, anchor: 'end' });
+    segPath(p, X, Y, [0, 4], [4, 0], TEAL, m('slant'), 1.3);
+    const yInt = plotDot(p, X, Y, [0, 4], '(0, 4)', m('slant') + .5, TEAL,
+      { dx: -20, dy: -16, anchor: 'end' });
+    plotDot(p, X, Y, [4, 0], '(4, 0)', m('slant') + .8, TEAL, { dx: 14, dy: 34 });
+    shadePoly(p, pShape(X, Y, [[0, 0], [4, 0], [0, 4]]), TEAL, m('slant') + 1.5, .10);
+    txt(p, 'x + y ≤ 4', 1220, 300, m('slant') + .5,
+      { size: 38, fill: TEAL, anchor: 'end', font: MATH });
+    segPath(p, X, Y, [3, 0], [3, 4.3], TEAL, m('cut'), 1.1);
+    shadePoly(p, pShape(X, Y, [[0, 0], [3, 0], [3, 4.3], [0, 4.3]]),
+      TEAL, m('cut') + .3, .07);
+    txt(p, 'x ≤ 3', 1220, 380, m('cut') + .3,
+      { size: 38, fill: TEAL, anchor: 'end', font: MATH });
+    shadePoly(p, pShape(X, Y), GREEN, m('region'), .24, .9);
+    txt(p, 'P', X(1.25), Y(2.05), m('region') + .5,
+      { size: 48, fill: GREEN, weight: 700, anchor: 'middle' });
+    txt(p, 'all four accepted sides', 1220, 470, m('region') + .6,
+      { size: 28, fill: GREEN, anchor: 'end' });
+    [[0, 0], [3, 0], [3, 1], [0, 4]].forEach((v, i) => {
+      const when = m('corners') + i * 1.65;
+      if (i === 3) { pulse(yInt, when + .1, 1.4); return; }
+      plotDot(p, X, Y, v, `(${v[0]}, ${v[1]})`, when, GREEN,
+        i === 0 ? { dx: 14, dy: 32 } : i === 1 ? { dx: 14, dy: 34 } : { dx: 16, dy: -16 });
+    });
+    const t0 = m('combination');
+    const dash = path(p, `M${X(0)} ${Y(0)}L${X(2)} ${Y(2)}`,
+      { stroke: TEAL, 'stroke-width': 4, 'stroke-dasharray': '12 10' }, { o: 0 });
+    show(dash, t0 + .3, .7);
+    plotDot(p, X, Y, [2, 2], '(2, 2)', t0 + 2.1, TEAL, { dx: 18, dy: -18 });
+    plotDot(p, X, Y, [1, 1], '(1, 1)', t0 + 3.2, GREEN, { dx: 18, dy: -18, r: 11 });
+    const tick = path(p, `M${X(.92)} ${Y(1.08)}L${X(1.08)} ${Y(.92)}`,
+      { stroke: GREEN, 'stroke-width': 4 }, { d: 0 });
+    draw(tick, t0 + 4.3, .5);
+    txt(p, 'midpoint', X(.35), Y(1.7), t0 + 4.9, { size: 26, fill: GREEN });
+    txt(p, 'an interior point of P', 1220, 560, t0 + 8.2,
+      { size: 28, fill: GREEN, anchor: 'end' });
+  }],
+
+  ['q1', 'Quick check', () => {
+    const p = panel(0), g = axesPlot(p, 110, 220, 640, .15, { xmax: 4.8, ymax: 4.3 });
+    const X = g.X, Y = g.Y;
+    shadePoly(p, pShape(X, Y), GREEN, .25, .26);
+    segPath(p, X, Y, [0, 4], [4, 0], TEAL, .25, .7, 4);
+    segPath(p, X, Y, [3, 0], [3, 4.3], TEAL, .3, .7, 4);
+    const side = G(p, { x: X(3), y: (Y(0) + Y(1)) / 2, o: 0 });
+    mk('line', { x1: 0, y1: 55, x2: 0, y2: -55, stroke: GREEN,
+      'stroke-width': 10, 'stroke-linecap': 'round' }, side);
+    show(side, .5, .5);
+    S.q1Side = side;
+    plotDot(p, X, Y, [3, .5], '(3, 0.5)', .6, RED, { dx: -18, dy: -18, anchor: 'end', r: 11 });
+  }, { ask: done => quiz(BAND, [{
+    id: 'c-vertex',
+    prompt: ['Is (3, 0.5) a vertex of P?'],
+    build: choice([['Yes'], ['No']], 1,
+      'No. (3, 0.5) is the midpoint of the side from (3, 0) to (3, 1), so it lies inside a segment of P.',
+      ['A vertex is a corner you cannot write as a midpoint of two different points of P. ' +
+       '(3, 0.5) is halfway between (3, 0) and (3, 1).'],
+      () => pulseFx(S.q1Side))
+  }], done) }],
+
+  ['disks', 'A union that fails', (m) => {
+    const p = panel(0);
+    const X = v => 300 + 150 * v, Y = v => 540 - 150 * v;
+    const ax = path(p, `M${X(0)} ${Y(-1.35)}V${Y(1.45)}M${X(0)} ${Y(0)}H${X(4.4)}`,
+      { stroke: COL.dim, 'stroke-width': 3 }, { d: 0 });
+    draw(ax, .12, .9);
+    txt(p, 'x', X(4.4) + 9, Y(0) + 10, .75, { size: 26, fill: COL.dim });
+    txt(p, 'y', X(0) - 32, Y(1.45) - 2, .75, { size: 26, fill: COL.dim });
+    [[0, '(0, 0)', -20, -18, 'end'], [3, '(3, 0)', 18, -18, 'start']].forEach(([u, lab, dx, dy, anc]) => {
+      const c = G(p, { x: X(u), y: Y(0), o: 0 });
+      mk('circle', { cx: 0, cy: 0, r: 8, fill: TEAL }, c);
+      txt(c, lab, dx, dy, m('centres') + .2, { size: 23, fill: TEAL, font: MATH, anchor: anc });
+      show(c, m('centres'), .5);
+    });
+    const rad = path(p, `M${X(0)} ${Y(0)}L${X(0)} ${Y(1)}`,
+      { stroke: TEAL, 'stroke-width': 3, 'stroke-dasharray': '8 8' }, { d: 0 });
+    draw(rad, m('centres') + 1.4, .6);
+    txt(p, 'radius 1', X(0) + 18, Y(.55), m('centres') + 1.9, { size: 24, fill: TEAL });
+    [[0, 0], [3, 0]].forEach(([u, v]) => {
+      const disk = G(p, { x: X(u), y: Y(v), o: 0 });
+      mk('circle', { cx: 0, cy: 0, r: 150, fill: GREEN, 'fill-opacity': .18,
+        stroke: GREEN, 'stroke-width': 4 }, disk);
+      show(disk, m('disks'), .8);
+    });
+    txt(p, 'union of two disks', 1120, 320, m('disks') + .4,
+      { size: 30, fill: GREEN, weight: 600 });
+    plotDot(p, X, Y, [1, 0], '(1, 0)', m('chosen'), TEAL, { dx: -42, dy: -18 });
+    plotDot(p, X, Y, [2, 0], '(2, 0)', m('chosen') + .3, TEAL, { dx: 14, dy: -18 });
+    const between = path(p, `M${X(1)} ${Y(0)}L${X(2)} ${Y(0)}`,
+      { stroke: TEAL, 'stroke-width': 7 }, { d: 0 });
+    draw(between, m('chosen') + 2, 1.2);
+    plotDot(p, X, Y, [1.5, 0], '(1.5, 0)', m('midpoint'), GREEN, { dx: -42, dy: 44 });
+    const slider = G(p, { x: X(1), y: Y(0), o: 0 });
+    const ball = mk('circle', { cx: 0, cy: 0, r: 13, fill: TEAL, stroke: COL.board, 'stroke-width': 3 }, slider);
+    show(slider, m('slide2') - .1, .3);
+    prog(q => put(slider, { x: X(1 + .5 * q), y: Y(0) }), m('slide2'), 2.5, io);
+    tw(ball, { c_fill: RED }, m('outside'), .4);
+    const ring = G(p, { x: X(1.5), y: Y(0), o: 0 });
+    mk('circle', { cx: 0, cy: 0, r: 20, fill: 'none', stroke: RED, 'stroke-width': 5 }, ring);
+    show(ring, m('outside') + .2, .4);
+    txt(p, 'outside both', X(1.5) + 8, Y(0) + 120, m('outside') + .6,
+      { size: 30, fill: RED, weight: 700, anchor: 'middle' });
+    txt(p, 'part of the segment leaves the set', 1120, 390, m('outside') + 1.2,
+      { size: 27, fill: RED });
+    txt(p, 'not convex', 1120, 470, m('outside') + 8.6,
+      { size: 38, fill: RED, weight: 700 });
+  }],
+
+  ['q2', 'Second quick check', () => {
+    const p = panel(0), g = axesPlot(p, 110, 220, 640, .15, { xmax: 4.9, ymax: 4.3 });
+    const X = g.X, Y = g.Y;
+    shadePoly(p, pShape(X, Y), GREEN, .25, .26);
+    segPath(p, X, Y, [0, 4], [4, 0], TEAL, .25, .7, 4);
+    segPath(p, X, Y, [3, 0], [3, 4.3], TEAL, .3, .7, 4);
+    const cut = G(p, { x: X(3), y: (Y(0) + Y(4.3)) / 2, o: 0 });
+    mk('line', { x1: 0, y1: Y(0) - (Y(0) + Y(4.3)) / 2,
+      x2: 0, y2: Y(4.3) - (Y(0) + Y(4.3)) / 2,
+      stroke: GREEN, 'stroke-width': 10, 'stroke-linecap': 'round' }, cut);
+    show(cut, .5, .5);
+    S.q2Cut = cut;
+    plotDot(p, X, Y, [4, 0], '(4, 0)', .6, RED, { dx: 16, dy: -18, r: 11 });
+    ['x ≥ 0', 'y ≥ 0', 'x + y ≤ 4', 'x ≤ 3'].forEach((s, i) =>
+      mtxt(p, s, 900, 210 + i * 62, .3 + i * .12, { size: 30, fill: TEAL }));
+  }, { ask: done => quiz(BAND, [{
+    id: 'c-cut',
+    prompt: ['Which half-plane cuts off (4, 0)?'],
+    build: choice([['x ≥ 0'], ['y ≥ 0'], ['x + y ≤ 4'], ['x ≤ 3']], 3,
+      'At (4, 0), x + y = 4 exactly, so that inequality still holds. Only x ≤ 3 fails: 4 is greater than 3.',
+      ['x = 4 is still non-negative, so this inequality holds.',
+       'y = 0 is non-negative, so this inequality holds.',
+       'At (4, 0), x + y = 4; equality is allowed by ≤.'],
+      () => pulseFx(S.q2Cut))
+  }], done) }],
+
+  ['wrap', 'Takeaways', (m) => {
+    const p = panel(0);
+    [['Convex: every segment between two points of the set stays inside.', 'w1'],
+     ['Each half-plane is convex, and any finite overlap of half-planes is convex.', 'w2'],
+     ['A vertex is a corner you cannot write as a midpoint of two different points.', 'w3']]
+      .forEach(([s, mark], i) => {
+        const g = G(p, { x: -28, y: 260 + i * 172, o: 0 });
+        mk('circle', { cx: 142, cy: -8, r: 30, fill: TEAL }, g);
+        txt(g, String(i + 1), 142, 3, 0,
+          { size: 32, anchor: 'middle', weight: 700, fill: COL.board });
+        mk('rect', { x: 100, y: -62, width: 1300, height: 120, rx: 18,
+          fill: COL.panel, stroke: COL.rule, 'stroke-width': 2 }, g);
+        txt(g, s, 196, 0, .1, { size: 35, weight: 600, fill: i === 2 ? GREEN : COL.chalk });
+        tw(g, { o: 1, x: 0 }, m(mark), .65, out);
+      });
+  }],
+
+  ['final1', 'Practice', (m) => {
+    const p = panel(0);
+    /* A quiet sketch of Q behind the full-screen card: Q = {x >= 0, y >= 0, x + y <= 5, x <= 2}. */
+    const g = G(p, { o: 0 });
+    const X = v => 320 + 100 * v, Y = v => 680 - 100 * v;
+    shadePoly(g, [[X(0), Y(0)], [X(2), Y(0)], [X(2), Y(3)], [X(0), Y(5)]], GREEN, 0, .16, .6);
+    const edge = path(g, `M${X(0)} ${Y(5)}L${X(5)} ${Y(0)}M${X(2)} ${Y(0)}V${Y(5)}`,
+      { stroke: TEAL, 'stroke-width': 4 }, { d: 0 });
+    draw(edge, 0, .7);
+    tw(g, { o: 1 }, m('practice'), .7);
+  }, { ask: done => quiz(SCREEN, [{
+    id: 'p-not-vertex',
+    prompt: ['For Q = {x ≥ 0, y ≥ 0, x + y ≤ 5, x ≤ 2}, which point is not a vertex?'],
+    build: choice([['(0, 0)'], ['(2, 0)'], ['(1, 4)'], ['(2, 3)']], 2,
+      '(1, 4) = ½(2, 3) + ½(0, 5): it is the midpoint of the edge from (2, 3) to (0, 5), so it is not a corner.',
+      ['(0, 0) is where x = 0 meets y = 0: a corner of Q.',
+       '(2, 0) is where y = 0 meets x = 2: a corner of Q.',
+       '(2, 3) is where x = 2 meets x + y = 5: a corner of Q.'])
+  }], done, 'Chapter practice') }],
+
+  ['finish', 'End', () => { panel(0); }, { ask: finishCard }],
+].map(([id, title, run, extra]) => ({ id, title, run, ...extra }));
+
+boot();
+</script>
+</body>
+</html>

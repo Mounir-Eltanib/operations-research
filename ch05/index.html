@@ -1,0 +1,384 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Matrix Form of a Linear Program</title>
+<link rel="stylesheet" href="../lib/engine.css">
+<style>
+  /* The long option labels otherwise take the whole auto body track and squeeze the prompt to zero width. */
+  #ui .card.band.quiz { grid-template-columns: 108px minmax(360px, 1fr) minmax(0, 1fr) auto; }
+  #ui .card.band.quiz .body { min-width: 0; }
+</style>
+<link rel="expect" href="#bar" blocking="render"><!-- hold the first frame until the player exists -->
+</head>
+<body>
+<script src="../lib/engine.js"></script>
+<script src="audio/en/timings.js"></script>
+<script>
+'use strict';
+/* 231.6 s of voice + 5 x 15 s of quiz time + 12 x 0.6 s of holds = ~309.6 s = 5.16 min -> 5 minutes. */
+const CHAPTER = { number: 5, title: 'Matrix Form of a Linear Program', minutes: 5 };
+
+/* ---------- chapter drawing helpers ---------- */
+const TEAL = '#1f7a8c', RED = '#c1443b', GREEN = '#2f7d4f';
+const txt = (p, str, x, y, t0, o = {}) => {
+  const e = T(p, str, { x, y, size: o.size || 30, fill: o.fill || COL.chalk,
+    font: o.font || UI, weight: o.weight || 500, anchor: o.anchor || 'start', o: 0 });
+  show(e, t0, .5); return e;
+};
+const mtxt = (p, str, x, y, t0, o = {}) => txt(p, str, x, y, t0, { ...o, font: MATH });
+
+/* A bracketed grid. cols[j][i] is row i of column j; labels sit above the columns. */
+function mat(p, x, y, cols, labels, o = {}) {
+  const cw = o.cw || 76, rh = o.rh || 62, size = o.size || 38;
+  const g = G(p, { x, y, o: 0 });
+  const left = 18, right = 18, rows = cols[0].length, innerW = cols.length * cw, h = rows * rh;
+  const rx = left + innerW + right;
+  const br = path(g, `M${left} -10H${left - 14}V${h + 10}H${left}M${rx} -10H${rx + 14}V${h + 10}H${rx}`,
+    { stroke: o.stroke || COL.dim, 'stroke-width': 3 }, { d: 0 });
+  const cells = [];
+  cols.forEach((col, j) => col.forEach((v, i) => {
+    const c = G(g, { x: left + cw * (j + .5), y: rh * (i + .5), o: 0 });
+    T(c, v, { y: size * .34, size, fill: o.fills ? (o.fills[j] || COL.chalk) : (o.fill || COL.chalk),
+      font: MATH, anchor: 'middle' });
+    cells.push(c);
+  }));
+  const labs = labels.map((s, j) => T(g, s, { x: left + cw * (j + .5), y: -24,
+    size: o.labSize || 27, fill: o.labFill || COL.dim, font: MATH, anchor: 'middle', o: 0 }));
+  const sep = o.sepAt === undefined ? null
+    : path(g, `M${left + o.sepAt * cw} -6V${h + 6}`, { stroke: COL.faint, 'stroke-width': 2 }, { d: 0 });
+  return { g, br, cells, labs, sep, h, cw, w: rx + 14,
+    cell(j, i) { return this.cells[j * rows + i]; } };
+}
+const revealCells = (m, list, t, dur = .5) => list.forEach(([j, i]) => show(m.cell(j, i), t, dur));
+const revealLabels = (m, list, t) => list.forEach(j => show(m.labs[j], t, .5));
+
+/* The lesson's matrix, reused at three scales: A = [[1,1,1,0],[2,1,0,1]], b = (4,6). */
+const FULL_COLS = [['1', '2'], ['1', '1'], ['1', '0'], ['0', '1']];
+const FULL_LABS = ['x1', 'x2', 'x3', 'x4'];
+
+/* ---------- beats: [id, title, run(m, D), { ask }?] ---------- */
+const BEATS = [
+  ['intro', 'Title', (m, D) => {
+    const p = panel(0);
+    const g = G(p, { o: 0, y: 24 });
+    txt(g, 'UNIT 5 · ADVANCED LINEAR PROGRAMMING', 800, 300, m('title'),
+      { size: 30, fill: COL.dim, anchor: 'middle', weight: 600 });
+    txt(g, 'Matrix Form of a Linear Program', 800, 420, m('title'),
+      { size: 64, weight: 600, anchor: 'middle' });
+    const rule = path(g, 'M520 462H1080', { stroke: TEAL, 'stroke-width': 4 }, { d: 0 });
+    draw(rule, m('title') + .55, .7);
+    txt(g, 'From matrices and a basis to the basic solution and the test for best', 800, 545,
+      m('title') + .8, { size: 34, fill: COL.dim, anchor: 'middle' });
+    tw(g, { o: 1, y: 0 }, m('title'), .9);
+  }],
+
+  ['standard', 'Standard form', (m) => {
+    const p = panel(0);
+    txt(p, 'A fresh maximisation problem', 130, 180, m('goal'), { size: 26, fill: COL.dim, weight: 600 });
+    mtxt(p, 'maximise   z = 3x1 + 2x2', 130, 255, m('goal'), { size: 48, fill: RED });
+    mtxt(p, 'x1 + x2 + x3 = 4', 130, 345, m('c1'), { size: 44, fill: TEAL });
+    mtxt(p, '2x1 + x2 + x4 = 6', 130, 425, m('c2'), { size: 44, fill: TEAL });
+    mtxt(p, 'x1, x2, x3, x4 ≥ 0', 130, 490, m('c2') + .8, { size: 32, fill: COL.dim });
+    txt(p, 'x3 and x4 are slack variables', 130, 560, m('c2') + 1.4, { size: 26, fill: COL.dim });
+
+    const fm = mat(p, 880, 330, FULL_COLS, FULL_LABS, { cw: 74, rh: 60, sepAt: 2, labFill: TEAL });
+    txt(p, '(A ∣ I) X = b', 880, 205, m('matrix'), { size: 34, fill: COL.chalk, weight: 600 });
+    txt(p, 'A', 880 + 18 + 74, 478, m('matrix') + .6, { size: 28, fill: TEAL, anchor: 'middle' });
+    txt(p, 'I', 880 + 18 + 3 * 74, 478, m('identity') + .8, { size: 28, fill: TEAL, anchor: 'middle' });
+    txt(p, 'b = (4, 6)', 1300, 360, m('identity') + 1, { size: 38, fill: TEAL, font: MATH });
+    txt(p, 'c = (3, 2, 0, 0)', 880, 555, m('identity') + 1.6, { size: 36, fill: RED, font: MATH });
+    txt(p, 'objective coefficients', 880, 595, m('identity') + 2, { size: 24, fill: COL.dim });
+
+    show(fm.g, m('matrix'), .5); draw(fm.br, m('matrix') + .1, .6);
+    revealLabels(fm, [0, 1], m('matrix') + .3);
+    revealCells(fm, [[0, 0], [0, 1], [1, 0], [1, 1]], m('matrix') + .4);
+    draw(fm.sep, m('matrix') + .7, .5);
+    revealLabels(fm, [2, 3], m('identity') + .3);
+    revealCells(fm, [[2, 0], [2, 1], [3, 0], [3, 1]], m('identity') + .4);
+  }],
+
+  ['basis', 'Choosing a basis', (m) => {
+    const p = panel(0);
+    txt(p, 'Read the system one column at a time', 120, 160, m('columns'),
+      { size: 28, fill: COL.dim, weight: 600 });
+    const fm = mat(p, 150, 280, FULL_COLS, FULL_LABS, { cw: 92, rh: 72, sepAt: 2, labFill: TEAL });
+    show(fm.g, m('columns'), .5); draw(fm.br, m('columns') + .1, .6);
+    revealLabels(fm, [0, 1, 2, 3], m('columns') + .35);
+    [[0, 0], [0, 1], [1, 0], [1, 1], [2, 0], [2, 1], [3, 0], [3, 1]]
+      .forEach(([j, i], k) => show(fm.cell(j, i), m('columns') + .45 + k * .06, .4));
+    draw(fm.sep, m('columns') + .8, .5);
+
+    txt(p, 'Two equations → a basis has two independent columns', 150, 530, m('choose'),
+      { size: 32, fill: COL.chalk });
+
+    const slide = G(p, { x: -36, o: 0 });
+    const bm = mat(slide, 1020, 250, [['1', '1'], ['2', '1']], ['x1', 'x2'],
+      { cw: 82, rh: 66, labFill: TEAL, fill: TEAL });
+    txt(slide, 'B', 1020 + 18 + 82, 190, m('det'), { size: 30, fill: TEAL, anchor: 'middle', font: MATH });
+    show(bm.g, m('det'), .5); draw(bm.br, m('det') + .1, .5);
+    revealLabels(bm, [0, 1], m('det') + .3);
+    revealCells(bm, [[0, 0], [0, 1], [1, 0], [1, 1]], m('det') + .4);
+    show(slide, m('det'), .5); tw(slide, { x: 0 }, m('det') + .2, .7, out);
+    mtxt(p, 'det B = 1 × 1 − 1 × 2 = −1 ≠ 0', 1020, 490, m('det') + 1.8, { size: 32, fill: TEAL });
+    txt(p, 'so the pair is independent', 1020, 540, m('det') + 2.6, { size: 26, fill: GREEN });
+
+    const frame = mk('rect', { x: 12, y: -36, width: 2 * 92 + 12, height: 2 * 72 + 44,
+      rx: 12, fill: 'none', stroke: TEAL, 'stroke-width': 4 }, fm.g);
+    put(frame, { o: 0 }); show(frame, m('highlight'), .6);
+    txt(p, 'x1 and x2 are the chosen basis; the slack columns wait outside', 150, 620,
+      m('highlight') + .5, { size: 28, fill: COL.dim });
+  }],
+
+  ['inverse', 'The inverse and the product', (m) => {
+    const p = panel(0);
+    txt(p, 'Solve the collapsed system B X sub B = b', 120, 155, m('partition'),
+      { size: 30, fill: COL.chalk, weight: 600 });
+    txt(p, 'x3 = x4 = 0 outside the basis', 1150, 430, m('partition') + .7,
+      { size: 26, fill: COL.dim });
+
+    const bm = mat(p, 150, 270, [['1', '1'], ['2', '1']], ['', ''], { cw: 70, rh: 56, size: 34 });
+    const im = mat(p, 700, 270, [['−1', '1'], ['2', '−1']], ['', ''], { cw: 70, rh: 56, size: 34, fill: TEAL });
+    const em = mat(p, 1220, 270, [['1', '0'], ['0', '1']], ['', ''], { cw: 70, rh: 56, size: 34, fill: GREEN });
+    [[bm, m('partition')], [im, m('inverse')], [em, m('check')]].forEach(([mm, t]) => {
+      show(mm.g, t, .5); draw(mm.br, t + .1, .5); revealCells(mm, [[0, 0], [0, 1], [1, 0], [1, 1]], t + .3, .45);
+    });
+    const twoByTwo = [[0, 0], [0, 1], [1, 0], [1, 1]];
+    const oneColumn = [[0, 0], [0, 1]];
+    mtxt(p, 'B', 235, 220, m('partition') + .5, { size: 30, fill: TEAL });
+    mtxt(p, '×', 490, 340, m('check') + .3, { size: 40, fill: COL.dim });
+    mtxt(p, 'B⁻¹', 790, 220, m('inverse') + .5, { size: 30, fill: TEAL });
+    mtxt(p, '=', 1000, 340, m('check') + .3, { size: 40, fill: COL.dim });
+    mtxt(p, 'I', 1300, 220, m('check') + .5, { size: 30, fill: GREEN });
+    mtxt(p, '✓', 1420, 340, m('check') + .9, { size: 46, fill: GREEN });
+    txt(p, 'B times its inverse is the identity', 700, 430, m('check') + 1.2,
+      { size: 26, fill: COL.dim });
+
+    txt(p, 'Now multiply the inverse by b', 120, 510, m('product'),
+      { size: 30, fill: COL.chalk, weight: 600 });
+    const pm = mat(p, 150, 590, [['−1', '1'], ['2', '−1']], ['', ''], { cw: 66, rh: 52, size: 32, fill: TEAL });
+    const vm = mat(p, 480, 590, [['4', '6']], [''], { cw: 66, rh: 52, size: 32, fill: TEAL });
+    const rm = mat(p, 850, 590, [['2', '2']], [''], { cw: 66, rh: 52, size: 32, fill: GREEN });
+    [[pm, m('product'), twoByTwo], [vm, m('product') + .6, oneColumn], [rm, m('product') + 2.1, oneColumn]]
+      .forEach(([mm, t, cells]) => {
+        show(mm.g, t, .5); draw(mm.br, t + .1, .5); revealCells(mm, cells, t + .3, .45);
+      });
+    mtxt(p, 'B⁻¹', 235, 545, m('product') + .3, { size: 28, fill: TEAL });
+    mtxt(p, '×', 400, 655, m('product') + .8, { size: 38, fill: COL.dim });
+    mtxt(p, 'b', 535, 545, m('product') + .9, { size: 30, fill: TEAL });
+    mtxt(p, '=', 740, 655, m('product') + 1.8, { size: 38, fill: COL.dim });
+    mtxt(p, '−4 + 6 = 2     8 − 6 = 2', 1100, 640, m('product') + 2.6, { size: 30, fill: GREEN });
+  }],
+
+  ['q1', 'Quick check', () => {
+    const p = panel(0);
+    S.q1Tile = G(p, { o: 0, y: 12 });
+    const det = G(S.q1Tile, { x: 220, y: 170 });
+    mk('rect', { x: -200, y: -48, width: 400, height: 96, rx: 14, fill: COL.board,
+      stroke: TEAL, 'stroke-width': 2.5 }, det);
+    mtxt(det, 'det B = 1 × 1 − 1 × 2 = −1 ≠ 0', 0, -4, .2, { size: 30, fill: TEAL, anchor: 'middle' });
+    txt(det, 'a valid basis', 0, 30, .4, { size: 22, fill: COL.dim, anchor: 'middle' });
+    const prod = G(S.q1Tile, { x: 1180, y: 170 });
+    mk('rect', { x: -200, y: -48, width: 400, height: 96, rx: 14, fill: COL.board,
+      stroke: GREEN, 'stroke-width': 2.5 }, prod);
+    mtxt(prod, 'B⁻¹ b = (2, 2)', 0, -4, .3, { size: 34, fill: GREEN, anchor: 'middle' });
+    txt(prod, 'the basic solution', 0, 30, .5, { size: 22, fill: COL.dim, anchor: 'middle' });
+    show(S.q1Tile, .2, .6); tw(S.q1Tile, { y: 0 }, .4, .6);
+  }, { ask: done => quiz(BAND, [
+    {
+      id: 'c-det',
+      prompt: ['Can the columns (1, 2) and (2, 4) form a basis for a two-row system?'],
+      build: choice([
+        ['Yes — two columns always make a basis for two equations.'],
+        ['Yes — all four entries are positive.'],
+        ['No — the determinant is 1 × 4 + 2 × 2 = 8.'],
+        ['No — det = 1 × 4 − 2 × 2 = 0, so they are dependent.']
+      ], 3,
+        'The determinant is 1 × 4 − 2 × 2 = 0: the second column is twice the first, so the pair is dependent and cannot be a basis.',
+        [
+          'A pair of columns works only when its determinant is not zero. Here 1 × 4 − 2 × 2 = 0.',
+          'Positive entries do not make columns independent. Compare (2, 4) with twice (1, 2).',
+          'The determinant subtracts the cross-product: 1 × 4 − 2 × 2 = 0, not 8.'
+        ], () => pulseFx(S.q1Tile))
+    },
+    {
+      id: 'c-xb',
+      prompt: ['For the basis B with columns (1, 1) and (2, 1), and b = (4, 6), fill in X sub B = B inverse b:'],
+      build: blanks([{
+        parts: ['(', { box: '2' }, ', ', { box: '2' }, ')'],
+        why: 'B inverse is [[−1, 1], [2, −1]], so B inverse b = (−4 + 6, 8 − 6) = (2, 2). Both values are non-negative, so the solution is feasible.',
+        hint: 'Multiply row by column: −1 × 4 + 1 × 6 for the first entry, then 2 × 4 − 1 × 6 for the second.',
+        fx: () => pulseFx(S.q1Tile)
+      }])
+    }
+  ], done) }],
+
+  ['solution', 'The feasible solution', (m) => {
+    const p = panel(0);
+    txt(p, 'Assemble the full vector', 140, 170, m('xb'), { size: 28, fill: COL.dim, weight: 600 });
+    const vm = mat(p, 240, 250, [['2'], ['2'], ['0'], ['0']], FULL_LABS,
+      { cw: 100, rh: 62, size: 36, fills: [GREEN, GREEN, COL.faint, COL.faint] });
+    show(vm.g, m('xb'), .5); draw(vm.br, m('xb') + .1, .6);
+    revealLabels(vm, [0, 1], m('xb') + .3);
+    revealCells(vm, [[0, 0], [1, 0]], m('xb') + .4);
+    revealLabels(vm, [2, 3], m('nonbasic') + .3);
+    revealCells(vm, [[2, 0], [3, 0]], m('nonbasic') + .4);
+    txt(p, 'slack variables outside the basis stay zero', 720, 330, m('nonbasic') + .6,
+      { size: 28, fill: COL.dim });
+    txt(p, 'both basic values are non-negative → basic feasible solution', 720, 400, m('feasible'),
+      { size: 30, fill: GREEN, weight: 600 });
+    mtxt(p, '2 + 2 = 4     ✓', 720, 490, m('verify'), { size: 36, fill: TEAL });
+    mtxt(p, '2 × 2 + 2 = 6 ✓', 720, 550, m('verify') + 1.2, { size: 36, fill: TEAL });
+    txt(p, 'both equations check out', 720, 600, m('verify') + 2.2, { size: 24, fill: COL.dim });
+    const ztile = G(p, { x: 0, y: 0, o: 0 });
+    mk('rect', { x: 120, y: 660, width: 1360, height: 110, rx: 16, fill: COL.board,
+      stroke: RED, 'stroke-width': 3 }, ztile);
+    mtxt(ztile, 'z = 3 × 2 + 2 × 2 = 10', 800, 730, m('z'), { size: 46, fill: RED, anchor: 'middle' });
+    show(ztile, m('z'), .7);
+  }],
+
+  ['reduced', 'Reduced costs', (m) => {
+    const p = panel(0);
+    const fm = mat(p, 170, 210, FULL_COLS, FULL_LABS, { cw: 82, rh: 58, sepAt: 2, labFill: TEAL, fill: COL.dim });
+    show(fm.g, m('costrow'), .5); draw(fm.br, m('costrow') + .1, .6);
+    revealLabels(fm, [0, 1, 2, 3], m('costrow') + .3);
+    revealCells(fm, [[0, 0], [0, 1], [1, 0], [1, 1], [2, 0], [2, 1], [3, 0], [3, 1]], m('costrow') + .4, .45);
+    draw(fm.sep, m('costrow') + .8, .5);
+
+    mtxt(p, 'C sub B times B inverse = (1, 1)', 980, 240, m('costrow') + 1,
+      { size: 34, fill: RED });
+    txt(p, 'sign test: z sub j minus c sub j = C sub B times B inverse P sub j minus c sub j',
+      980, 300, m('costrow') + 1.8, { size: 22, fill: RED });
+
+    const sm = mat(p, 170, 480, [['0'], ['0'], ['1'], ['1']], ['x1', 'x2', 'x3', 'x4'],
+      { cw: 82, rh: 58, size: 36, fills: [COL.faint, COL.faint, GREEN, GREEN] });
+    txt(p, 'z sub j minus c sub j', 620, 445, m('costrow') + 2.4, { size: 24, fill: RED, weight: 600 });
+    show(sm.g, m('costrow') + 2.2, .5); draw(sm.br, m('costrow') + 2.3, .6);
+    revealLabels(sm, [0, 1, 2, 3], m('costrow') + 2.5);
+    revealCells(sm, [[2, 0]], m('z3'), .6);
+    revealCells(sm, [[3, 0]], m('z4'), .6);
+    revealCells(sm, [[0, 0], [1, 0]], m('basiczero'), .6);
+    mtxt(p, 'z3 − c3 = (1, 1) · (1, 0) = 1', 900, 520, m('z3') + .6, { size: 34, fill: GREEN });
+    mtxt(p, 'z4 − c4 = (1, 1) · (0, 1) = 1', 900, 590, m('z4') + .6, { size: 34, fill: GREEN });
+    txt(p, 'basic columns give zero, exactly as the theory promises', 900, 670,
+      m('basiczero') + .7, { size: 26, fill: COL.dim });
+  }],
+
+  ['q2', 'Second quick check', () => {
+    const p = panel(0);
+    S.q2Row = G(p, { o: 0, y: 0 });
+    mtxt(S.q2Row, 'C sub B times B inverse = (1, 1)', 250, 160, .2, { size: 30, fill: RED });
+    const sm = mat(S.q2Row, 420, 230, [['0'], ['0'], ['1'], ['1']], ['x1', 'x2', 'x3', 'x4'],
+      { cw: 90, rh: 52, size: 32, fills: [COL.faint, COL.faint, GREEN, GREEN] });
+    show(sm.g, .3, .5); draw(sm.br, .4, .5);
+    revealLabels(sm, [0, 1, 2, 3], .5);
+    revealCells(sm, [[0, 0], [1, 0], [2, 0], [3, 0]], .6, .45);
+    txt(S.q2Row, 'the sign test uses z sub j minus c sub j', 250, 300, .8,
+      { size: 24, fill: COL.dim });
+    show(S.q2Row, .2, .6);
+  }, { ask: done => quiz(BAND, [{
+    id: 'c-sign',
+    prompt: ['A non-basic column in a maximisation problem has z sub j minus c sub j = −2. What does that sign tell you?'],
+    build: choice([
+      ['The current solution is already optimal.'],
+      ['Raising that variable raises z by 2; not optimal yet.'],
+      ['Raising that variable lowers z by 2.'],
+      ['Only basic columns can have a negative value.']
+    ], 1,
+      'In the objective equation z + Σ(z sub j minus c sub j)x sub j = C sub B B inverse b, a value of −2 adds 2 per unit. A negative reduced cost means the solution is not optimal yet.',
+      [
+        'For maximisation the sign test passes only when every z sub j minus c sub j is at least zero. −2 fails it.',
+        'The sign is negative, so the objective equation gains 2 for each unit of that variable, not loses 2.',
+        'Basic columns always give zero. This column is non-basic, so a negative reduced cost is allowed here.'
+      ], () => pulseFx(S.q2Row))
+  }], done) }],
+
+  ['optimal', 'The optimality test', (m) => {
+    const p = panel(0);
+    const banner = G(p, { o: 0 });
+    mk('rect', { x: 130, y: 130, width: 1340, height: 130, rx: 18, fill: COL.board,
+      stroke: RED, 'stroke-width': 3 }, banner);
+    txt(banner, 'Maximise: optimal when every z sub j minus c sub j ≥ 0', 800, 212, m('test'),
+      { size: 44, fill: RED, anchor: 'middle', weight: 600 });
+    show(banner, m('test'), .7);
+
+    mtxt(p, 'z3 − c3 = 1 ≥ 0   ✓', 280, 360, m('positive'), { size: 40, fill: GREEN });
+    mtxt(p, 'z4 − c4 = 1 ≥ 0   ✓', 280, 430, m('positive') + 1.2, { size: 40, fill: GREEN });
+    txt(p, 'no slack column can improve z', 280, 500, m('best'), { size: 28, fill: COL.dim });
+
+    const ans = G(p, { o: 0 });
+    mk('rect', { x: 130, y: 560, width: 1340, height: 150, rx: 18, fill: COL.board,
+      stroke: GREEN, 'stroke-width': 3 }, ans);
+    mtxt(ans, 'x* = (2, 2)      z* = 10', 800, 655, m('best') + .5,
+      { size: 52, fill: GREEN, anchor: 'middle', weight: 600 });
+    show(ans, m('best') + .3, .7);
+    txt(p, 'Only B inverse and the original data are needed — that is revised simplex.',
+      800, 780, m('revised'), { size: 32, fill: COL.dim, anchor: 'middle' });
+  }],
+
+  ['wrap', 'Takeaways', (m) => {
+    const p = panel(0);
+    [['Write the problem as (A, I)X = b.', 'w1'],
+     ['A basis is two independent columns, and X sub B = B inverse b.', 'w2'],
+     ['If every z sub j minus c sub j is non-negative, the maximisation problem is solved.', 'w3']]
+      .forEach(([s, mark], i) => {
+        const g = G(p, { x: -24, y: 280 + i * 160, o: 0 });
+        mk('circle', { cx: 140, cy: -10, r: 28, fill: TEAL }, g);
+        txt(g, String(i + 1), 140, 0, 0, { size: 30, fill: COL.board, anchor: 'middle' });
+        txt(g, s, 200, 0, 0, { size: 38, weight: 600 });
+        tw(g, { o: 1, x: 0 }, m(mark), .7);
+      });
+  }],
+
+  ['final1', 'Practice', () => {
+    const p = panel(0);
+    /* The practice uses a fresh matrix: [A | I] = [[1,2,1,0],[1,1,0,1]], b = (8,5), c = (3,5,0,0). */
+    const practice = mat(p, 560, 30, [['1', '1'], ['2', '1'], ['1', '0'], ['0', '1']], FULL_LABS,
+      { cw: 74, rh: 54, sepAt: 2, labFill: TEAL, size: 32, stroke: TEAL });
+    show(practice.g, .2, .5); draw(practice.br, .3, .5);
+    revealLabels(practice, [0, 1, 2, 3], .4);
+    revealCells(practice, [[0, 0], [0, 1], [1, 0], [1, 1], [2, 0], [2, 1], [3, 0], [3, 1]], .5, .45);
+    draw(practice.sep, .7, .5);
+    txt(p, 'b = (8, 5)', 1060, 100, .6, { size: 32, fill: TEAL, font: MATH });
+    txt(p, 'c = (3, 5, 0, 0)', 1060, 165, .9, { size: 30, fill: RED, font: MATH });
+    txt(p, 'maximise 3x1 + 5x2, with slacks x3 and x4', 560, 210, 1.1,
+      { size: 26, fill: COL.dim, anchor: 'middle' });
+  }, { ask: done => quiz(SCREEN, [
+    {
+      id: 'p-xb',
+      prompt: [
+        (() => { const sp = h('span'); sp.style.display = 'block'; sp.style.height = '200px'; return sp; })(),
+        'The basis is B = [P1 P2], with columns (1, 2) and (1, 1), and b = (8, 5). Fill in X sub B = B inverse b:'
+      ],
+      build: blanks([{
+        parts: ['(', { box: '2' }, ', ', { box: '3' }, ')'],
+        why: 'B inverse is [[−1, 2], [1, −1]], so B inverse b = (−8 + 10, 8 − 5) = (2, 3).',
+        hint: 'The first entry is −1 × 8 + 2 × 5; the second is 1 × 8 − 1 × 5.'
+      }])
+    },
+    {
+      id: 'p-opt',
+      prompt: ['Is this basis optimal for the maximisation problem?'],
+      build: choice([
+        ['No — z3 − c3 is negative.'],
+        ['Yes — z3 − c3 = 2 and z4 − c4 = 1, both ≥ 0.'],
+        ['Yes — the basic values are non-negative.'],
+        ['No — the objective coefficient c3 is zero.']
+      ], 1,
+        'C sub B times B inverse = (3, 5)[[−1, 2], [1, −1]] = (2, 1). The slack columns give z3 − c3 = 2 and z4 − c4 = 1, so every reduced cost is non-negative.',
+        [
+          'C sub B times B inverse = (2, 1), so z3 − c3 = (2, 1) · (1, 0) = 2, which is positive.',
+          'Non-negative basic values make the basis feasible. Optimality needs the reduced-cost sign test as well.',
+          'A zero cost is fine. What matters is z3 − c3 = (2, 1) · (1, 0) = 2.'
+        ])
+    }
+  ], done, 'Chapter practice') }],
+
+  ['finish', 'End', () => { panel(0); }, { ask: finishCard }],
+].map(([id, title, run, extra]) => ({ id, title, run, ...extra }));
+
+boot();
+</script>
+</body>
+</html>

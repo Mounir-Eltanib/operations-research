@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Graphical solution of a two-variable LP</title>
+<link rel="stylesheet" href="../lib/engine.css">
+<link rel="expect" href="#bar" blocking="render"><!-- hold the first frame until the player exists, so the page transition can run -->
+</head>
+<body>
+<script src="../lib/engine.js"></script>
+<script src="audio/en/timings.js"></script>
+<script>
+'use strict';
+/* 126.552 s of voice + 3 x 15 s of quiz time + 12 x 0.6 s of holds = 178.752 s = 2.98 min -> 3 minutes. */
+const CHAPTER = { number: 2, title: 'Graphical solution of a two-variable LP', minutes: 3 };
+
+/* ---------- chapter drawing helpers ---------- */
+const TEAL = '#1f7a8c', RED = '#c1443b', GREEN = '#2f7d4f';
+const txt = (p, str, x, y, t0, o = {}) => {
+  const e = T(p, str, { x, y, size: o.size || 30, fill: o.fill || COL.chalk,
+    font: o.font || UI, weight: o.weight || 500, anchor: o.anchor || 'start', o: 0 });
+  show(e, t0, .5); return e;
+};
+const mtxt = (p, str, x, y, t0, o = {}) => txt(p, str, x, y, t0, { ...o, font: MATH });
+const poly = (p, points, fill, opacity) => mk('polygon', {
+  points: points.map(([x, y]) => `${x},${y}`).join(' '), fill, 'fill-opacity': opacity }, p);
+
+/* One graph: stage coordinates come from the plot, never from the page's reading direction.
+   Maths reads left to right; every label sits beside the thing it names. */
+function graph(p, scale, ox, oy, t) {
+  const X = v => ox + scale * v, Y = v => oy - scale * v;
+  const axes = G(p);
+  const ax = path(axes, `M${X(0)} ${Y(0)}H${X(6.3)}M${X(0)} ${Y(0)}V${Y(4.4)}`,
+    { stroke: COL.dim, 'stroke-width': 3 }, { d: 0 });
+  draw(ax, t, 1);
+  txt(axes, 'x', X(6.35) + 8, Y(0) + 46, t + .7, { size: 30, fill: COL.dim });
+  txt(axes, 'y', X(0) - 34, Y(4.3), t + .7, { size: 30, fill: COL.dim });
+  for (let i = 1; i <= 6; i++) txt(axes, String(i), X(i) - 8, Y(0) + 34, t + .8, { size: 22, fill: COL.faint });
+  for (let i = 1; i <= 4; i++) txt(axes, String(i), X(0) - 36, Y(i) + 9, t + .8, { size: 22, fill: COL.faint });
+  const seg = (a, b, colour, width, when, dur) => {
+    const e = path(p, `M${X(a[0])} ${Y(a[1])}L${X(b[0])} ${Y(b[1])}`,
+      { stroke: colour, 'stroke-width': width }, { d: 0 });
+    draw(e, when, dur); return e;
+  };
+  const shade = (pts, colour, when) => {
+    const e = poly(p, pts.map(([a, b]) => [X(a), Y(b)]), colour, .13);
+    put(e, { o: 0 }); show(e, when, .7); return e;
+  };
+  const dot = (v, label, when, colour = GREEN) => {
+    const g = G(p, { x: X(v[0]), y: Y(v[1]), o: 0 });
+    mk('circle', { cx: 0, cy: 0, r: 9, fill: colour }, g);
+    txt(g, label, v[0] > 3 ? -20 : 18, -18, when + .15,
+      { size: 24, fill: colour, anchor: v[0] > 3 ? 'end' : 'start' });
+    show(g, when, .5); return g;
+  };
+  return {
+    X, Y, seg, shade, dot, p,
+    line1: (when, colour = TEAL) => seg([0, 4], [4, 0], colour, 6, when, 1.1),
+    line2: (when, colour = TEAL) => seg([0, 3], [6, 0], colour, 6, when, 1.1),
+    region: when => {
+      const e = poly(p, [[X(0), Y(0)], [X(4), Y(0)], [X(2), Y(2)], [X(0), Y(3)]], GREEN, .22);
+      put(e, { o: 0 }); show(e, when, .9); return e;
+    },
+    corners: when => [[0, 0], [4, 0], [2, 2], [0, 3]].map((v, i) =>
+      dot(v, `(${v[0]}, ${v[1]})`, when + i * .35))
+  };
+}
+const frame = (p) => graph(p, 150, 200, 700, .2);
+
+/* ---------- beats: [id, title, run(m, D), { ask }?] ---------- */
+const BEATS = [
+  ['intro', 'Title', (m, D) => {
+    const g = G(scene, { o: 0, y: 24 });
+    txt(g, 'UNIT 2 · CHAPTER 2', 800, 320, m('title'), { size: 30, fill: COL.dim, anchor: 'middle' });
+    txt(g, 'Graphical solution of a two-variable LP', 800, 430, m('title'),
+      { size: 64, weight: 600, anchor: 'middle' });
+    tw(g, { o: 1, y: 0 }, m('title'), 1);
+    const l = txt(g, 'From constraints to a feasible region, then to the best point', 800, 580,
+      m('title') + .5, { size: 34, fill: COL.dim, anchor: 'middle' });
+    tw(g, { o: 0, y: -24 }, D - .9, .8); hide(l, D - .9, .8);
+  }],
+
+  ['problem', 'The model', (m) => {
+    const p = panel(0);
+    mtxt(p, 'max   Z = 2x + 3y', 800, 270, m('goal'), { size: 58, anchor: 'middle' });
+    mtxt(p, 'x + y ≤ 4', 800, 400, m('c1'), { size: 54, anchor: 'middle', fill: TEAL });
+    mtxt(p, 'x + 2y ≤ 6', 800, 520, m('c2'), { size: 54, anchor: 'middle', fill: TEAL });
+    mtxt(p, 'x ≥ 0,   y ≥ 0', 800, 640, m('nonneg'), { size: 48, anchor: 'middle', fill: TEAL });
+    txt(p, 'Objective', 1190, 270, m('goal') + .3, { size: 26, fill: COL.dim, anchor: 'end' });
+    txt(p, 'Constraint 1', 1190, 400, m('c1') + .3, { size: 26, fill: COL.dim, anchor: 'end' });
+    txt(p, 'Constraint 2', 1190, 520, m('c2') + .3, { size: 26, fill: COL.dim, anchor: 'end' });
+    txt(p, 'Non-negativity', 1190, 640, m('nonneg') + .3, { size: 26, fill: COL.dim, anchor: 'end' });
+  }],
+
+  ['axes', 'The first quadrant', (m) => {
+    const p = panel(0), g = graph(p, 150, 200, 700, .3);
+    g.shade([[0, 0], [6, 0], [6, 4], [0, 4]], COL.faint, m('quadrant'));
+    txt(p, 'x ≥ 0 and y ≥ 0', 1120, 240, m('quadrant') + .3,
+      { size: 34, fill: COL.dim, anchor: 'end' });
+  }],
+
+  ['line1', 'The first constraint', (m) => {
+    const p = panel(0), g = frame(p);
+    g.line1(m('line1'));
+    g.dot([4, 0], '(4, 0)', m('intercept1'), TEAL);
+    g.dot([0, 4], '(0, 4)', m('intercept1') + .35, TEAL);
+    g.shade([[0, 0], [4, 0], [0, 4]], TEAL, m('side1'));
+    txt(p, 'x + y = 4', 1180, 200, m('line1') + .4, { size: 40, fill: TEAL, anchor: 'end', font: MATH });
+    txt(p, 'Accepted side: below the line', 1180, 260, m('side1') + .2,
+      { size: 28, fill: COL.dim, anchor: 'end' });
+  }],
+
+  ['line2', 'The second constraint', (m) => {
+    const p = panel(0), g = frame(p);
+    g.line1(m('line2'), COL.dim);
+    g.line2(m('line2'));
+    g.dot([6, 0], '(6, 0)', m('intercept2'), TEAL);
+    g.dot([0, 3], '(0, 3)', m('intercept2') + .35, TEAL);
+    g.shade([[0, 0], [6, 0], [0, 3]], TEAL, m('side2'));
+    txt(p, 'x + 2y = 6', 1220, 200, m('line2') + .4, { size: 40, fill: TEAL, anchor: 'end', font: MATH });
+    txt(p, 'Accepted side: below the line', 1220, 260, m('side2') + .2,
+      { size: 28, fill: COL.dim, anchor: 'end' });
+  }],
+
+  ['region', 'The feasible region', (m) => {
+    const p = panel(0), g = frame(p);
+    g.line1(m('region'), COL.dim);
+    g.line2(m('region') + .2, COL.dim);
+    g.region(m('region') + .5);
+    g.corners(m('vertices'));
+    txt(p, 'Feasible region', 1200, 190, m('region') + .5,
+      { size: 34, fill: GREEN, anchor: 'end', weight: 600 });
+    txt(p, 'Every point here satisfies all constraints.', 1200, 250, m('vertices') + 1.2,
+      { size: 24, fill: COL.dim, anchor: 'end' });
+  }],
+
+  ['q1', 'Quick check', () => {
+    const p = panel(0), g = graph(p, 100, 230, 590, .2);
+    g.region(.4);
+    g.dot([1, 1], 'A', .6, COL.dim);
+    g.dot([2, 2], 'B', .6, COL.dim);
+    S.q1C = g.dot([3, 2], 'C', .6, RED);
+    g.dot([0, 3], 'D', .6, COL.dim);
+  }, { ask: done => quiz(BAND, [{
+    id: 'c-outside',
+    prompt: ['Which point lies outside the feasible region?'],
+    build: choice([['(1, 1)'], ['(2, 2)'], ['(3, 2)'], ['(0, 3)']], 2,
+      'At (3, 2), 3 + 2 = 5 and 3 + 2 × 2 = 7, so it breaks both constraints.',
+      ['Check: 1 + 1 = 2 and 1 + 2 × 1 = 3; both are below the limits.',
+       'This is where the two boundary lines meet, on the edge of the region.',
+       'This is a corner: 0 + 3 = 3 and 0 + 2 × 3 = 6, so it is allowed.'],
+      () => pulseFx(S.q1C))
+  }], done) }],
+
+  ['objective', 'The objective line', (m) => {
+    const p = panel(0), g = frame(p);
+    g.line1(.2, COL.dim); g.line2(.2, COL.dim); g.region(.3);
+    const dFor = k => `M${g.X(k / 2)} ${g.Y(0)}L${g.X(0)} ${g.Y(k / 3)}`;
+    const obj = path(p, dFor(6), { stroke: RED, 'stroke-width': 7 }, { o: 0 });
+    show(obj, m('objline'), .5);
+    txt(p, 'Objective line', 1180, 160, m('objline') + .2,
+      { size: 26, fill: COL.dim, anchor: 'end' });
+    const val = txt(p, 'Z = 6', 1180, 210, m('objline') + .2,
+      { size: 40, fill: RED, anchor: 'end', font: MATH });
+    prog(q => {
+      const k = 6 + 4 * q;
+      obj.setAttribute('d', dFor(k));
+      val.textContent = 'Z = ' + Math.round(k);
+    }, m('slide'), 3.1, io);
+    const best = G(p, { o: 0, s: .6 });
+    mk('circle', { cx: g.X(2), cy: g.Y(2), r: 15, fill: RED }, best);
+    show(best, m('last'), .5);
+    tw(best, { s: 1 }, m('last') + .4, .5, out);
+    txt(p, '(2, 2): Z = 10', g.X(2) + 24, g.Y(2) - 30, m('last') + .3,
+      { size: 32, fill: RED, font: MATH });
+  }],
+
+  ['q2', 'Second quick check', () => {
+    const p = panel(0), g = graph(p, 100, 230, 590, .2);
+    g.region(.4);
+    S.q2B = g.dot([2, 2], 'B', .6, RED);
+    mtxt(p, 'Z = 2x + 3y', 1120, 180, .4, { size: 40, anchor: 'end', fill: RED });
+  }, { ask: done => quiz(BAND, [{
+    id: 'c-value',
+    prompt: ['What is the objective value at the point (2, 2)?'],
+    build: blanks([{ parts: ['Z = 2 × 2 + 3 × 2 = ', { box: '10' }],
+      why: '4 + 6 = 10, the largest value at any corner.',
+      hint: 'First work out 2 × 2, then 3 × 2, and add the two results.',
+      fx: () => pulseFx(S.q2B) }])
+  }], done) }],
+
+  ['wrap', 'Takeaways', (m) => {
+    const p = panel(0);
+    [['Every constraint draws a line.', 'w1'],
+     ['The overlap of the accepted sides is the feasible region.', 'w2'],
+     ['The optimum is at a corner, where the objective line touches last.', 'w3']].forEach(([s, mark], i) => {
+      const g = G(p, { x: -24, y: 280 + i * 150, o: 0 });
+      mk('circle', { cx: 140, cy: -10, r: 26, fill: TEAL }, g);
+      txt(g, String(i + 1), 140, 0, 0, { size: 30, fill: COL.board, anchor: 'middle' });
+      txt(g, s, 190, 0, 0, { size: 36, weight: 600, anchor: 'start' });
+      tw(g, { o: 1, x: 0 }, m(mark), .6);
+    });
+  }],
+
+  ['final1', 'Practice', () => { panel(0); }, { ask: done => quiz(SCREEN, [{
+    id: 'p-best-corner',
+    prompt: ['Maximise Z = 3x + 2y, subject to x + y ≤ 5, x ≤ 3, y ≤ 4, and x, y ≥ 0.',
+      h('br'), 'Which corner gives the largest value?'],
+    build: choice([['(0, 0)'], ['(3, 0)'], ['(3, 2)'], ['(1, 4)']], 2,
+      'At (3, 2), Z = 3 × 3 + 2 × 2 = 13, which is the largest value.',
+      ['At (0, 0), Z = 0. Try a corner where both x and y are larger.',
+       'At (3, 0), Z = 9. Increase y while keeping x = 3.',
+       'At (1, 4), Z = 11. It is close, but not the largest.'])
+  }], done, 'Chapter practice') }],
+
+  ['finish', 'End', () => { panel(0); }, { ask: finishCard }],
+].map(([id, title, run, extra]) => ({ id, title, run, ...extra }));
+
+boot();
+</script>
+</body>
+</html>

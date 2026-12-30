@@ -1,0 +1,379 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Simplex Method</title>
+<link rel="stylesheet" href="../lib/engine.css">
+<link rel="expect" href="#bar" blocking="render"><!-- hold the first frame until the player exists, so the page transition can run -->
+</head>
+<body>
+<script src="../lib/engine.js"></script>
+<script src="audio/en/timings.js"></script>
+<script>
+'use strict';
+/* 194.016 s of voice + 3 x 15 s of quiz time + 12 x 0.6 s of holds = 245.616 s = 4.09 min -> 4 minutes. */
+const CHAPTER = { number: 3, title: 'The Simplex Method', minutes: 4 };
+
+/* ---------- chapter drawing helpers ---------- */
+const TEAL = '#1f7a8c', RED = '#c1443b', GREEN = '#2f7d4f';
+const txt = (p, str, x, y, t0, o = {}) => {
+  const e = T(p, str, { x, y, size: o.size || 30, fill: o.fill || COL.chalk,
+    font: o.font || UI, weight: o.weight || 500, anchor: o.anchor || 'start', o: 0 });
+  show(e, t0, o.dur ?? .5); return e;
+};
+const mtxt = (p, str, x, y, t0, o = {}) => txt(p, str, x, y, t0, { ...o, font: MATH });
+
+/* The three exact tableaux. Every numeral that appears in a cell comes from one of these rows.
+   Columns: 0 Basis, 1 x1, 2 x2, 3 s1, 4 s2, 5 RHS. */
+const TABLES = [
+  [['Z',  '−3',  '−2',   '0',  '0',  '0'],
+   ['s₁',  '1',   '1',   '1',  '0',  '5'],
+   ['s₂',  '2',   '1',   '0',  '1',  '8']],
+  [['Z',  '0', '−1/2',   '0', '3/2', '12'],
+   ['s₁', '0',  '1/2',   '1', '−1/2', '1'],
+   ['x₁', '1',  '1/2',   '0',  '1/2', '4']],
+  [['Z',  '0',   '0',    '1',  '1', '13'],
+   ['x₂', '0',   '1',    '2', '−1',  '2'],
+   ['x₁', '1',   '0',   '−1',  '1',  '3']]
+];
+const HEADS = ['Basis', 'x₁', 'x₂', 's₁', 's₂', 'RHS'];
+const TABX = 220, TABW = 900, CW = 150, HEADH = 64, ROWH = 76;
+const colX = c => TABX + CW * c + CW / 2;
+const fillFor = (r, c, v) => r === 0 && String(v).startsWith('−') ? RED : COL.chalk;
+
+/* One table geometry, used by every beat. A pivot beat keeps this very table on the stage and
+   rewrites its cells at fixed marks; it never replaces the picture with an unrelated table. */
+function makeTableau(parent, stage, opts = {}) {
+  const y0 = opts.y ?? 238, rh = opts.rowH ?? ROWH, hh = opts.headH ?? HEADH;
+  const base = TABLES[stage], gridAt = opts.gridAt ?? 0, rowsAt = opts.rowsAt ?? 0;
+  const blank = opts.blank || [], g = G(parent);
+  const cy = r => y0 + hh + rh * r + rh / 2;
+  const rowTop = r => y0 + hh + rh * r;
+  const line = (d, when) => { const e = mk('path', { d, stroke: COL.rule, 'stroke-width': 2, fill: 'none' }, g); put(e, { o: 0 }); show(e, when, .45); return e; };
+
+  const back = mk('rect', { x: TABX - 18, y: y0 - 18, width: TABW + 36, height: hh + 3 * rh + 36,
+    rx: 18, fill: COL.panel, stroke: COL.rule, 'stroke-width': 2 }, g);
+  put(back, { o: 0 }); show(back, gridAt, .5);
+  const headBg = mk('rect', { x: TABX, y: y0, width: TABW, height: hh, fill: COL.dim, 'fill-opacity': .10 }, g);
+  put(headBg, { o: 0 }); show(headBg, gridAt + .1, .5);
+  for (let c = 0; c <= 6; c++) line(`M${TABX + CW * c} ${y0}V${y0 + hh + 3 * rh}`, gridAt + .12);
+  for (let r = 0; r <= 3; r++) line(`M${TABX} ${y0 + hh + rh * r}H${TABX + TABW}`, gridAt + .18);
+  HEADS.forEach((s, i) => txt(g, s, colX(i), y0 + 43, gridAt + .25 + i * .03,
+    { size: 26, anchor: 'middle', weight: 600, fill: i === 0 ? COL.dim : COL.chalk }));
+
+  let colTint = null, rowTint = null, pivotBox = null;
+  if (opts.pivotCol != null) {
+    colTint = mk('rect', { x: TABX + CW * opts.pivotCol, y: y0 + hh, width: CW, height: 3 * rh,
+      fill: TEAL, 'fill-opacity': .16 }, g);
+    put(colTint, { o: 0 });
+  }
+  if (opts.pivotRow != null) {
+    rowTint = mk('rect', { x: TABX, y: rowTop(opts.pivotRow), width: TABW, height: rh,
+      fill: GREEN, 'fill-opacity': .14 }, g);
+    put(rowTint, { o: 0 });
+  }
+  if (opts.identity) {
+    const ident = mk('rect', { x: TABX + CW * 3, y: rowTop(1), width: CW * 2, height: rh * 2,
+      fill: TEAL, 'fill-opacity': .12 }, g);
+    put(ident, { o: 0 }); show(ident, rowsAt + .45, .7);
+  }
+
+  const cells = [], chips = [];
+  for (let r = 0; r < 3; r++) {
+    const isZ = r === 0;
+    const chip = G(g, { x: colX(0), y: cy(r), o: 0 });
+    mk('rect', { x: -60, y: -25, width: 120, height: 50, rx: 25,
+      fill: isZ ? RED : GREEN, 'fill-opacity': .14, stroke: isZ ? RED : GREEN, 'stroke-width': 2 }, chip);
+    txt(chip, base[r][0], 0, 11, 0, { size: 31, weight: 700, anchor: 'middle', fill: isZ ? RED : GREEN });
+    show(chip, rowsAt + .07 * r, .45);
+    chips.push(chip);
+    cells[r] = [];
+    for (let c = 1; c <= 5; c++) {
+      const isBlank = blank.some(([rr, cc]) => rr === r && cc === c);
+      const value = isBlank ? '' : base[r][c];
+      if (isBlank) {
+        const slot = mk('rect', { x: TABX + CW * c + 23, y: rowTop(r) + 13, width: CW - 46, height: rh - 26,
+          rx: 8, fill: 'none', stroke: TEAL, 'stroke-width': 3, 'stroke-dasharray': '9 7' }, g);
+        put(slot, { o: 0 }); show(slot, rowsAt + .04 * c, .4);
+      }
+      const e = T(g, value, { x: colX(c), y: cy(r) + 11, size: 35, font: MATH,
+        fill: fillFor(r, c, value), anchor: 'middle', o: 0 });
+      show(e, rowsAt + .04 * r + .02 * c, .4);
+      cells[r][c] = { e, x: colX(c), y: cy(r) + 11, text: value, fill: fillFor(r, c, value), r, c };
+    }
+  }
+  if (opts.pivotRow != null && opts.pivotCol != null) {
+    pivotBox = mk('rect', { x: TABX + CW * opts.pivotCol + 5, y: rowTop(opts.pivotRow) + 5,
+      width: CW - 10, height: rh - 10, rx: 8, fill: 'none', stroke: TEAL, 'stroke-width': 4 }, g);
+    put(pivotBox, { o: 0 });
+  }
+  return { g, cells, chips, colTint, rowTint, pivotBox, y0, hh, rh, cy, colX };
+}
+
+/* A cell flips at a fixed instant inside the tween: before it, the exact old table value; after it,
+   the exact new table value. No invented intermediate numeral is ever on screen. */
+function rewriteCell(tb, r, c, next, t0, dur = .8) {
+  const cell = tb.cells[r][c], old = cell.text, oldFill = cell.fill;
+  const newFill = fillFor(r, c, next), y0 = cell.y, e = cell.e;
+  prog(q => {
+    if (q < .5) {
+      const u = q / .5;
+      e.textContent = old; e.setAttribute('fill', oldFill);
+      put(e, { y: y0 - 9 * u, o: 1 - .9 * u, s: 1 - .05 * u });
+    } else {
+      const u = (q - .5) * 2;
+      e.textContent = next; e.setAttribute('fill', newFill);
+      put(e, { y: y0 + 9 * (1 - u), o: .1 + .9 * u, s: .95 + .05 * u });
+    }
+  }, t0, dur, lin);
+  cell.text = next; cell.fill = newFill;
+}
+function rewriteRow(tb, r, values, t0, stagger = .05) {
+  for (let c = 1; c <= 5; c++) rewriteCell(tb, r, c, values[c], t0 + (c - 1) * stagger, .72);
+}
+/* The basis chip really travels: the leaving label slides away, the entering one slides in. */
+function swapBasis(tb, r, label, t0) {
+  const old = tb.chips[r], x0 = st(old).x, y0 = st(old).y;
+  tw(old, { x: x0 - 78, o: 0 }, t0, .55, out);
+  const g = G(tb.g, { x: x0 + 78, y: y0, o: 0 });
+  mk('rect', { x: -60, y: -25, width: 120, height: 50, rx: 25,
+    fill: GREEN, 'fill-opacity': .14, stroke: GREEN, 'stroke-width': 2 }, g);
+  txt(g, label, 0, 11, 0, { size: 31, weight: 700, anchor: 'middle', fill: GREEN });
+  tw(g, { x: x0, o: 1 }, t0 + .3, .65, out);
+  tb.chips[r] = g;
+  return g;
+}
+const ratioLine = (p, tb, r, label, t0, chosen, leaveLabel) => {
+  const e = txt(p, label, 1160, tb.cy(r) + 8, t0, { size: 32, font: MATH, fill: TEAL });
+  if (chosen) tw(e, { c_fill: GREEN }, t0 + .7, .45);
+  if (leaveLabel) txt(p, leaveLabel, 1160, tb.cy(r) + 54, t0 + .9, { size: 27, weight: 700, fill: GREEN });
+  return e;
+};
+
+/* ---------- beats: [id, title, run(m, D), { ask }?] ---------- */
+const BEATS = [
+  ['intro', 'Title', (m, D) => {
+    const g = G(scene, { o: 0, y: 26 });
+    txt(g, 'UNIT 3', 800, 302, m('title'), { size: 30, fill: COL.dim, anchor: 'middle' });
+    txt(g, 'CHAPTER 3', 800, 356, m('title') + .12, { size: 34, fill: RED, weight: 700, anchor: 'middle' });
+    txt(g, 'The Simplex Method', 800, 460, m('title') + .2, { size: 68, weight: 600, anchor: 'middle' });
+    txt(g, 'From equations to a feasible corner, then to a better one', 800, 552, m('title') + .45,
+      { size: 33, fill: COL.dim, anchor: 'middle' });
+    tw(g, { o: 1, y: 0 }, m('title') + .1, 1);
+    hide(g, D - .9, .8);
+  }],
+
+  ['model', 'The model', (m) => {
+    const p = panel(0);
+    header(p, 'THE MODEL', .2, 170, 130);
+    mtxt(p, 'Z = 3x₁ + 2x₂', 760, 275, m('goal'), { size: 56, anchor: 'middle', fill: RED });
+    txt(p, 'Objective · maximise', 1300, 275, m('goal') + .3, { size: 27, fill: COL.dim, anchor: 'end' });
+    mtxt(p, 'x₁ + x₂ ≤ 5', 760, 400, m('c1'), { size: 54, anchor: 'middle', fill: TEAL });
+    txt(p, 'Constraint 1', 1300, 400, m('c1') + .3, { size: 27, fill: COL.dim, anchor: 'end' });
+    mtxt(p, '2x₁ + x₂ ≤ 8', 760, 520, m('c2'), { size: 54, anchor: 'middle', fill: TEAL });
+    txt(p, 'Constraint 2', 1300, 520, m('c2') + .3, { size: 27, fill: COL.dim, anchor: 'end' });
+    mtxt(p, 'x₁ ≥ 0,   x₂ ≥ 0', 760, 645, m('nonneg'), { size: 50, anchor: 'middle' });
+    txt(p, 'Non-negativity', 1300, 645, m('nonneg') + .3, { size: 27, fill: COL.dim, anchor: 'end' });
+  }],
+
+  ['standard', 'Standard form', (m) => {
+    const p = panel(0);
+    header(p, 'STANDARD FORM', .2, 170, 130);
+    const old1 = T(p, 'x₁ + x₂ ≤ 5', { x: 720, y: 310, size: 52, font: MATH,
+      fill: COL.dim, anchor: 'middle', o: 1 });
+    const old2 = T(p, '2x₁ + x₂ ≤ 8', { x: 720, y: 470, size: 52, font: MATH,
+      fill: COL.dim, anchor: 'middle', o: 1 });
+    hide(old1, m('slack1'), .01); hide(old2, m('slack2'), .01);
+    const new1 = mtxt(p, 'x₁ + x₂ + s₁ = 5', 720, 310, m('slack1') + .02, { size: 52, anchor: 'middle' });
+    const new2 = mtxt(p, '2x₁ + x₂ + s₂ = 8', 720, 470, m('slack2') + .02, { size: 52, anchor: 'middle' });
+    const chip = (label, x, at) => {
+      const g = G(p, { x, y: 240, o: 0, s: .7 });
+      mk('rect', { x: -44, y: -28, width: 88, height: 56, rx: 28,
+        fill: GREEN, 'fill-opacity': .16, stroke: GREEN, 'stroke-width': 2 }, g);
+      txt(g, label, 0, 10, 0, { size: 31, weight: 700, anchor: 'middle', fill: GREEN });
+      tw(g, { y: at, o: 1, s: 1 }, at === 310 ? m('slack1') : m('slack2'), .65, out);
+      return g;
+    };
+    chip('s₁', 1120, 310); chip('s₂', 1120, 470);
+    txt(p, 'A slack turns each ≤ into an equation.', 1160, 130, .5, { size: 27, fill: COL.dim, anchor: 'end' });
+    txt(p, 'The right-hand sides stay five and eight.', 1120, 555, m('basis'), { size: 27, fill: COL.dim });
+    [['s₁ = 5', 610], ['s₂ = 8', 930]].forEach(([s, x], i) => {
+      const g = G(p, { x, y: 640, o: 0 });
+      mk('rect', { x: -90, y: -30, width: 180, height: 60, rx: 14,
+        fill: GREEN, 'fill-opacity': .16, stroke: GREEN, 'stroke-width': 2 }, g);
+      txt(g, s, 0, 11, 0, { size: 34, weight: 700, anchor: 'middle', fill: GREEN });
+      show(g, m('basis') + .2 + i * .3, .6);
+    });
+    txt(p, 'starting basis', 770, 580, m('basis') + .8, { size: 28, fill: COL.dim, anchor: 'end' });
+  }],
+
+  ['tableau', 'The first tableau', (m) => {
+    const p = panel(0);
+    header(p, 'ONE TABLEAU, THREE PARTS', .2, 170, 130);
+    makeTableau(p, 0, { gridAt: m('grid'), rowsAt: m('rows'), identity: true });
+    txt(p, 'One column per variable', 1160, 200, m('grid') + .3, { size: 27, fill: COL.dim });
+    txt(p, 'The slack columns form an identity block,', 1160, 400, m('rows') + .3, { size: 26, fill: TEAL });
+    txt(p, 'so s₁ and s₂ are the first basis.', 1160, 442, m('rows') + .6, { size: 26, fill: TEAL });
+    txt(p, 'Objective row: negatives of 3 and 2.', 1160, 500, m('rows') + 1.2, { size: 26, fill: RED });
+  }],
+
+  ['q1', 'Quick check', () => {
+    const p = panel(0);
+    header(p, 'READ THE OBJECTIVE ROW', .2, 170, 130);
+    const tb = makeTableau(p, 0, { y: 200 });
+    S.q1Enter = tb.cells[0][1].e;
+    const box = mk('rect', { x: colX(1) - 48, y: tb.cy(0) - 34, width: 96, height: 68, rx: 10,
+      fill: 'none', stroke: RED, 'stroke-width': 4 }, p);
+    put(box, { o: 0 }); show(box, .35, .5);
+  }, { ask: done => quiz(BAND, [{
+    id: 'c-enter',
+    prompt: ['Which variable enters first, and why?'],
+    build: choice([['x₁'], ['x₂'], ['s₁'], ['Z']], 0,
+      'The entry −3 under x₁ is the most negative in the objective row. It is the opposite of the largest positive objective coefficient, 3.',
+      ['The entry under x₂ is −2. It is negative, but −3 is more negative, so x₁ is chosen first.',
+       's₁ is already basic and is fixed at zero in this starting solution; only a non-basic variable can enter.',
+       'Z names the objective row, not a variable. Look at the entries under the variable headings.'],
+      () => pulseFx(S.q1Enter))
+  }], done) }],
+
+  ['pivot1', 'First pivot', (m) => {
+    const p = panel(0);
+    header(p, 'FIRST PIVOT · x₁ ENTERS, s₂ LEAVES', .2, 170, 130);
+    const tb = makeTableau(p, 0, { pivotCol: 1, pivotRow: 2 });
+    txt(p, '−3 under x₁ beats −2 under x₂', 1160, 236, m('enter1') + .35, { size: 27, fill: RED });
+    show(tb.colTint, m('enter1'), .6);
+    txt(p, 'Minimum positive ratio', 1160, 328, m('ratio1'), { size: 26, fill: COL.dim });
+    ratioLine(p, tb, 1, '5 ÷ 1 = 5', m('ratio1') + .5, false);
+    ratioLine(p, tb, 2, '8 ÷ 2 = 4', m('ratio1') + .8, true, 's₂ leaves');
+    show(tb.rowTint, m('leave1'), .5);
+    show(tb.pivotBox, m('leave1'), .5);
+    pulse(tb.pivotBox, m('leave1') + .5);
+    swapBasis(tb, 2, 'x₁', m('leave1') + .35);
+    const div = txt(p, 'New pivot row = old row ÷ 2  →  1, 1/2, 0, 1/2, 4', 220, 585,
+      m('pivotrow1'), { size: 29, fill: GREEN, font: MATH });
+    rewriteRow(tb, 2, TABLES[1][2], m('pivotrow1') + .5, .07);
+    pulse(tb.rowTint, m('pivotrow1') + .5);
+    hide(tb.pivotBox, m('clear1'), .4);
+    rewriteRow(tb, 0, TABLES[1][0], m('clear1') + .3, .09);
+    rewriteRow(tb, 1, TABLES[1][1], m('clear1') + .5, .09);
+    hide(tb.colTint, m('clear1') + 1.2, .5);
+    hide(tb.rowTint, m('clear1') + 1.2, .5);
+    hide(div, m('clear1') + .5, .5);
+    txt(p, 'Now: Z = 12, s₁ = 1, x₁ = 4', 1160, 610, m('tableau2') - .2,
+      { size: 29, fill: GREEN, weight: 600 });
+  }],
+
+  ['pivot2', 'Second pivot', (m) => {
+    const p = panel(0);
+    header(p, 'SECOND PIVOT · x₂ ENTERS, s₁ LEAVES', .2, 170, 130);
+    const tb = makeTableau(p, 1, { pivotCol: 2, pivotRow: 1 });
+    txt(p, '−1/2 under x₂ is the only negative entry', 1160, 236, m('enter2') + .35,
+      { size: 27, fill: RED });
+    show(tb.colTint, m('enter2'), .6);
+    txt(p, 'Minimum positive ratio', 1160, 328, m('ratio2'), { size: 26, fill: COL.dim });
+    ratioLine(p, tb, 1, '1 ÷ 1/2 = 2', m('ratio2') + .5, true, 's₁ leaves');
+    ratioLine(p, tb, 2, '4 ÷ 1/2 = 8', m('ratio2') + .8, false);
+    show(tb.rowTint, m('leave2'), .5);
+    show(tb.pivotBox, m('leave2'), .5);
+    pulse(tb.pivotBox, m('leave2') + .5);
+    swapBasis(tb, 1, 'x₂', m('leave2') + .35);
+    const div = txt(p, 'New pivot row = old row ÷ 1/2  →  0, 1, 2, −1, 2', 220, 585,
+      m('pivotrow2'), { size: 29, fill: GREEN, font: MATH });
+    rewriteRow(tb, 1, TABLES[2][1], m('pivotrow2') + .5, .07);
+    pulse(tb.rowTint, m('pivotrow2') + .5);
+    hide(tb.pivotBox, m('clear2'), .4);
+    rewriteRow(tb, 0, TABLES[2][0], m('clear2') + .3, .09);
+    rewriteRow(tb, 2, TABLES[2][2], m('clear2') + .5, .09);
+    hide(tb.colTint, m('clear2') + 1.2, .5);
+    hide(tb.rowTint, m('clear2') + 1.2, .5);
+    hide(div, m('clear2') + .5, .5);
+    txt(p, 'Now: Z = 13, x₂ = 2, x₁ = 3', 1160, 550, m('tableau3') - .2,
+      { size: 29, fill: GREEN, weight: 600 });
+  }],
+
+  ['optimal', 'Optimal', (m) => {
+    const p = panel(0);
+    header(p, 'STOP AND READ', .2, 170, 130);
+    const tb = makeTableau(p, 2);
+    const tick = path(p, `M${1170} ${tb.cy(0)} l16 20 l34 -42`,
+      { stroke: GREEN, 'stroke-width': 8 }, { d: 0, o: 0 });
+    show(tick, m('done'), .1); draw(tick, m('done') + .15, .8);
+    txt(p, 'No negative entry is left', 1235, tb.cy(0) + 8, m('done') + .7,
+      { size: 27, fill: GREEN, weight: 600 });
+    const box = mk('rect', { x: TABX + CW * 5 + 5, y: tb.cy(0) - 32, width: CW - 10, height: 64, rx: 10,
+      fill: 'none', stroke: GREEN, 'stroke-width': 4 }, p);
+    put(box, { o: 0 }); show(box, m('answer'), .5);
+    const ans = G(p, { x: 800, y: 610, o: 0, s: .9 });
+    mk('rect', { x: -340, y: -44, width: 680, height: 88, rx: 22,
+      fill: GREEN, 'fill-opacity': .14, stroke: GREEN, 'stroke-width': 2 }, ans);
+    txt(ans, 'x₁ = 3     x₂ = 2     Z = 13', 0, 14, 0,
+      { size: 42, font: MATH, weight: 700, anchor: 'middle', fill: GREEN });
+    tw(ans, { o: 1, s: 1 }, m('answer') + .2, .7, out);
+    txt(p, 'Check: 3 × 3 + 2 × 2 = 13; both constraints are tight.', 800, 682, m('check'),
+      { size: 29, fill: COL.dim, anchor: 'middle', font: MATH });
+    txt(p, 'Later: no ratio means no finite optimum.', 1160, 430, m('beyond'), { size: 25, fill: COL.dim });
+    txt(p, 'Later: an added starting variable must reach zero.', 1160, 472, m('beyond') + .4,
+      { size: 25, fill: COL.dim });
+  }],
+
+  ['q2', 'Second quick check', () => {
+    const p = panel(0);
+    header(p, 'READ THE FINAL TABLEAU', .2, 170, 130);
+    const tb = makeTableau(p, 2, { y: 200 });
+    S.q2Cell = tb.cells[0][5].e;
+    const box = mk('rect', { x: colX(5) - 48, y: tb.cy(0) - 34, width: 96, height: 68, rx: 10,
+      fill: 'none', stroke: GREEN, 'stroke-width': 4 }, p);
+    put(box, { o: 0 }); show(box, .4, .5);
+  }, { ask: done => quiz(BAND, [{
+    id: 'c-final-z',
+    prompt: ['The final tableau is optimal. What is the final value of Z? ',
+      'Read the right-hand side of the objective row.'],
+    build: blanks([{ parts: ['Z = ', { box: '13' }],
+      why: 'The objective row ends with 13 in the RHS column, so the optimum is Z = 13.',
+      hint: 'Find the row labelled Z, then read its last column, RHS.',
+      fx: () => pulseFx(S.q2Cell) }])
+  }], done) }],
+
+  ['wrap', 'Takeaways', (m) => {
+    const p = panel(0);
+    header(p, 'THE LOOP IN THREE STEPS', .2, 170, 130);
+    [['Slacks give equations and a starting basis.', 'w1'],
+     ['The most negative objective entry enters; the smallest positive ratio leaves.', 'w2'],
+     ['Stop when no negative entry remains, then read the right-hand side.', 'w3']].forEach(([s, mark], i) => {
+      const g = G(p, { x: -28, y: 235 + i * 172, o: 0 });
+      mk('circle', { cx: 142, cy: -8, r: 30, fill: TEAL }, g);
+      txt(g, String(i + 1), 142, 3, 0, { size: 32, fill: COL.board, anchor: 'middle', weight: 700 });
+      mk('rect', { x: 100, y: -62, width: 1300, height: 120, rx: 18,
+        fill: COL.panel, stroke: COL.rule, 'stroke-width': 2 }, g);
+      txt(g, s, 196, 0, 0, { size: 35, weight: 600, fill: i === 2 ? GREEN : COL.chalk });
+      tw(g, { o: 1, x: 0 }, m(mark), .65, out);
+    });
+    txt(p, 'Basis  |  x₁  |  x₂  |  s₁  |  s₂  |  RHS', 800, 780, m('w3') + .5,
+      { size: 25, fill: COL.dim, anchor: 'middle', font: MATH });
+  }],
+
+  ['final1', 'Practice', (m) => {
+    const p = panel(0);
+    makeTableau(p, 2, { y: 380, rowsAt: m('practice'), gridAt: m('practice'),
+      blank: [[0, 3], [0, 4], [1, 3], [2, 5]] });
+  }, { ask: done => quiz(SCREEN, [{
+    id: 'p-finish-tableau',
+    prompt: ['Four cells are missing from the final tableau. Fill them in, in this order: ',
+      'objective row under s₁, objective row under s₂, x₂ row under s₁, x₁ row RHS.'],
+    build: blanks([{
+      parts: ['Z, s₁ = ', { box: '1' }, '      Z, s₂ = ', { box: '1' },
+              '      x₂, s₁ = ', { box: '2' }, '      x₁, RHS = ', { box: '3' }],
+      why: 'The final rows are Z: 0, 0, 1, 1, 13; x₂: 0, 1, 2, −1, 2; x₁: 1, 0, −1, 1, 3. ' +
+           'So x₁ = 3, x₂ = 2 and Z = 13.',
+      hint: 'Take each box in the listed order and read that row and column of the final tableau behind the card.'
+    }])
+  }], done, 'Chapter practice') }],
+
+  ['finish', 'End', () => { panel(0); }, { ask: finishCard }],
+].map(([id, title, run, extra]) => ({ id, title, run, ...extra }));
+
+boot();
+</script>
+</body>
+</html>
