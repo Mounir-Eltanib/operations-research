@@ -15,6 +15,8 @@
 <body>
 <script src="../lib/engine.js"></script>
 <script src="audio/en/timings.js"></script>
+<script src="audio/en/timings.ar.js"></script>
+<script src="../lib/bilingual.js"></script>
 <script>
 'use strict';
 /* 231.6 s of voice + 5 x 15 s of quiz time + 12 x 0.6 s of holds = ~309.6 s = 5.16 min -> 5 minutes. */
@@ -379,6 +381,7 @@ const BEATS = [
 ].map(([id, title, run, extra]) => ({ id, title, run, ...extra }));
 
 boot();
+BILINGUAL.init();
 </script>
 </body>
 </html>

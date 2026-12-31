@@ -10,3 +10,16 @@
   --ui: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
 }
 :root .cover-t, :root .fin .prompt { letter-spacing: 0; }
+
+/* Arabic translation band: always visible under the English narration caption. */
+.ar-caption {
+  position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%);
+  width: max-content; max-width: min(1400px, calc(var(--sw, 1600px) - 80px));
+  padding: 8px 24px; border-radius: 12px;
+  background: color-mix(in srgb, var(--veil) 90%, #1f7a8c 10%);
+  border: 1px solid color-mix(in srgb, var(--task) 35%, transparent);
+  color: var(--chalk); font-family: "Segoe UI", "Noto Sans Arabic", Tahoma, sans-serif;
+  font-size: 26px; line-height: 1.35; text-align: center;
+  direction: rtl; unicode-bidi: plaintext; pointer-events: none; z-index: 22;
+}
+.ar-caption[hidden] { display: none; }

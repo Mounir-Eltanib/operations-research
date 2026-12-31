@@ -19,6 +19,8 @@
 <body>
 <script src="../lib/engine.js"></script>
 <script src="audio/en/timings.js"></script>
+<script src="audio/en/timings.ar.js"></script>
+<script src="../lib/bilingual.js"></script>
 <script>
 'use strict';
 /* 195.384 s voice + 3 x 15 s of questions + 14 x 0.6 s of holds = 248.8 s = 4.15 min -> 4 minutes. */
@@ -369,6 +371,7 @@ const BEATS = [
 ].map(([id, title, run, extra]) => ({ id, title, run, ...extra }));
 
 boot();
+BILINGUAL.init();
 </script>
 </body>
 </html>
