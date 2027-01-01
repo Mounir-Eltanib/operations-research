@@ -153,6 +153,32 @@ const ratioLine = (p, tb, r, label, t0, chosen, leaveLabel) => {
   return e;
 };
 
+/* Where the numbers in a non-pivot row come from. The entry of that row in the pivot column
+   fixes the multiplier; then each column is old entry ± multiplier × (new pivot-row entry). */
+function clearRowCard(p, tb, o) {
+  const y = o.slot === 0 ? 584 : 678, h = 82, c = o.color;
+  const g = G(p, { o: 0 });
+  mk('rect', { x: TABX, y, width: TABW, height: h, rx: 12,
+    fill: c, 'fill-opacity': .07, stroke: COL.rule, 'stroke-width': 2 }, g);
+  // Ring the pivot-column entry that supplies this row's multiplier.
+  mk('rect', { x: TABX + CW * o.pivotCol + 6, y: tb.y0 + tb.hh + tb.rh * o.r + 6,
+    width: CW - 12, height: tb.rh - 12, rx: 8,
+    fill: 'none', stroke: c, 'stroke-width': 3 }, g);
+  T(g, `${o.basis}: ${o.entry}`, { x: colX(0), y: y + 30,
+    size: 22, fill: c, weight: 700, anchor: 'middle' });
+  T(g, `${o.mult} × pivot`, { x: colX(0), y: y + 62,
+    size: 19, fill: c, anchor: 'middle' });
+  for (let i = 0; i < 5; i++) {
+    T(g, o.exprs[i], { x: colX(i + 1), y: y + 30,
+      size: 19, font: MATH, fill: COL.dim, anchor: 'middle' });
+    T(g, '= ' + o.results[i], { x: colX(i + 1), y: y + 64,
+      size: 24, font: MATH, weight: 700, fill: c, anchor: 'middle' });
+  }
+  show(g, o.at, .5);
+  hide(g, o.fade, .6);
+  return g;
+}
+
 /* ---------- beats: [id, title, run(m, D), { ask }?] ---------- */
 const BEATS = [
   ['intro', 'Title', (m, D) => {
@@ -239,7 +265,7 @@ const BEATS = [
       () => pulseFx(S.q1Enter))
   }], done) }],
 
-  ['pivot1', 'First pivot', (m) => {
+  ['pivot1', 'First pivot', (m, D) => {
     const p = panel(0);
     header(p, 'FIRST PIVOT · x₁ ENTERS, s₂ LEAVES', .2, 170, 130);
     const tb = makeTableau(p, 0, { pivotCol: 1, pivotRow: 2 });
@@ -257,16 +283,24 @@ const BEATS = [
     rewriteRow(tb, 2, TABLES[1][2], m('pivotrow1') + .5, .07);
     pulse(tb.rowTint, m('pivotrow1') + .5);
     hide(tb.pivotBox, m('clear1'), .4);
-    rewriteRow(tb, 0, TABLES[1][0], m('clear1') + .3, .09);
-    rewriteRow(tb, 1, TABLES[1][1], m('clear1') + .5, .09);
-    hide(tb.colTint, m('clear1') + 1.2, .5);
-    hide(tb.rowTint, m('clear1') + 1.2, .5);
-    hide(div, m('clear1') + .5, .5);
+    hide(div, m('clear1') - .3, .3);
+    txt(p, 'Clear column: new row = old row − (pivot-column entry) × pivot row',
+      220, 572, m('clear1') + .05, { size: 23, fill: COL.dim });
+    clearRowCard(p, tb, { slot: 0, r: 0, basis: 'Z', pivotCol: 1, entry: '−3', mult: '+3', color: RED,
+      exprs: ['−3+3(1)', '−2+3(1/2)', '0+3(0)', '0+3(1/2)', '0+3(4)'],
+      results: ['0', '−1/2', '0', '3/2', '12'], at: m('clear1') + .2, fade: D - 1.2 });
+    rewriteRow(tb, 0, TABLES[1][0], m('clear1') + 1.5, .12);
+    clearRowCard(p, tb, { slot: 1, r: 1, basis: 's₁', pivotCol: 1, entry: '1', mult: '−1', color: GREEN,
+      exprs: ['1−1(1)', '1−1(1/2)', '1−1(0)', '0−1(1/2)', '5−1(4)'],
+      results: ['0', '1/2', '1', '−1/2', '1'], at: m('clear1') + 2.6, fade: D - 1.2 });
+    rewriteRow(tb, 1, TABLES[1][1], m('clear1') + 3.8, .12);
+    hide(tb.colTint, D - 1.2, .6);
+    hide(tb.rowTint, D - 1.2, .6);
     txt(p, 'Now: Z = 12, s₁ = 1, x₁ = 4', 1160, 610, m('tableau2') - .2,
       { size: 29, fill: GREEN, weight: 600 });
   }],
 
-  ['pivot2', 'Second pivot', (m) => {
+  ['pivot2', 'Second pivot', (m, D) => {
     const p = panel(0);
     header(p, 'SECOND PIVOT · x₂ ENTERS, s₁ LEAVES', .2, 170, 130);
     const tb = makeTableau(p, 1, { pivotCol: 2, pivotRow: 1 });
@@ -285,11 +319,19 @@ const BEATS = [
     rewriteRow(tb, 1, TABLES[2][1], m('pivotrow2') + .5, .07);
     pulse(tb.rowTint, m('pivotrow2') + .5);
     hide(tb.pivotBox, m('clear2'), .4);
-    rewriteRow(tb, 0, TABLES[2][0], m('clear2') + .3, .09);
-    rewriteRow(tb, 2, TABLES[2][2], m('clear2') + .5, .09);
-    hide(tb.colTint, m('clear2') + 1.2, .5);
-    hide(tb.rowTint, m('clear2') + 1.2, .5);
-    hide(div, m('clear2') + .5, .5);
+    hide(div, m('clear2') - .3, .3);
+    txt(p, 'Clear column: new row = old row − (pivot-column entry) × pivot row',
+      220, 572, m('clear2') + .05, { size: 23, fill: COL.dim });
+    clearRowCard(p, tb, { slot: 0, r: 0, basis: 'Z', pivotCol: 2, entry: '−1/2', mult: '+1/2', color: RED,
+      exprs: ['0+(1/2)(0)', '−1/2+(1/2)(1)', '0+(1/2)(2)', '3/2+(1/2)(−1)', '12+(1/2)(2)'],
+      results: ['0', '0', '1', '1', '13'], at: m('clear2') + .2, fade: D - 1.2 });
+    rewriteRow(tb, 0, TABLES[2][0], m('clear2') + 2.2, .12);
+    clearRowCard(p, tb, { slot: 1, r: 2, basis: 'x₁', pivotCol: 2, entry: '1/2', mult: '−1/2', color: GREEN,
+      exprs: ['1−(1/2)(0)', '1/2−(1/2)(1)', '0−(1/2)(2)', '1/2−(1/2)(−1)', '4−(1/2)(2)'],
+      results: ['1', '0', '−1', '1', '3'], at: m('clear2') + 3.6, fade: D - 1.2 });
+    rewriteRow(tb, 2, TABLES[2][2], m('clear2') + 5.0, .12);
+    hide(tb.colTint, D - 1.2, .6);
+    hide(tb.rowTint, D - 1.2, .6);
     txt(p, 'Now: Z = 13, x₂ = 2, x₁ = 3', 1160, 550, m('tableau3') - .2,
       { size: 29, fill: GREEN, weight: 600 });
   }],
