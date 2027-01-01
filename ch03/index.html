@@ -225,7 +225,7 @@ const BEATS = [
     };
     chip('s₁', 1120, 310); chip('s₂', 1120, 470);
     txt(p, 'A slack turns each ≤ into an equation.', 1160, 130, .5, { size: 27, fill: COL.dim, anchor: 'end' });
-    txt(p, 'The right-hand sides stay five and eight.', 1120, 555, m('basis'), { size: 27, fill: COL.dim });
+    txt(p, 'The right-hand sides stay five and eight.', 1120, 555, m('basis'), { size: 24, fill: COL.dim });
     [['s₁ = 5', 610], ['s₂ = 8', 930]].forEach(([s, x], i) => {
       const g = G(p, { x, y: 640, o: 0 });
       mk('rect', { x: -90, y: -30, width: 180, height: 60, rx: 14,
@@ -241,9 +241,9 @@ const BEATS = [
     header(p, 'ONE TABLEAU, THREE PARTS', .2, 170, 130);
     makeTableau(p, 0, { gridAt: m('grid'), rowsAt: m('rows'), identity: true });
     txt(p, 'One column per variable', 1160, 200, m('grid') + .3, { size: 27, fill: COL.dim });
-    txt(p, 'The slack columns form an identity block,', 1160, 400, m('rows') + .3, { size: 26, fill: TEAL });
+    txt(p, 'The slack columns form an identity block,', 1160, 400, m('rows') + .3, { size: 22, fill: TEAL });
     txt(p, 'so s₁ and s₂ are the first basis.', 1160, 442, m('rows') + .6, { size: 26, fill: TEAL });
-    txt(p, 'Objective row: negatives of 3 and 2.', 1160, 500, m('rows') + 1.2, { size: 26, fill: RED });
+    txt(p, 'Objective row: negatives of 3 and 2.', 1160, 500, m('rows') + 1.2, { size: 22, fill: RED });
   }],
 
   ['q1', 'Quick check', () => {
@@ -305,7 +305,7 @@ const BEATS = [
     header(p, 'SECOND PIVOT · x₂ ENTERS, s₁ LEAVES', .2, 170, 130);
     const tb = makeTableau(p, 1, { pivotCol: 2, pivotRow: 1 });
     txt(p, '−1/2 under x₂ is the only negative entry', 1160, 236, m('enter2') + .35,
-      { size: 27, fill: RED });
+      { size: 23, fill: RED });
     show(tb.colTint, m('enter2'), .6);
     txt(p, 'Minimum positive ratio', 1160, 328, m('ratio2'), { size: 26, fill: COL.dim });
     ratioLine(p, tb, 1, '1 ÷ 1/2 = 2', m('ratio2') + .5, true, 's₁ leaves');
@@ -356,9 +356,11 @@ const BEATS = [
     tw(ans, { o: 1, s: 1 }, m('answer') + .2, .7, out);
     txt(p, 'Check: 3 × 3 + 2 × 2 = 13; both constraints are tight.', 800, 682, m('check'),
       { size: 29, fill: COL.dim, anchor: 'middle', font: MATH });
-    txt(p, 'Later: no ratio means no finite optimum.', 1160, 430, m('beyond'), { size: 25, fill: COL.dim });
-    txt(p, 'Later: an added starting variable must reach zero.', 1160, 472, m('beyond') + .4,
-      { size: 25, fill: COL.dim });
+    txt(p, 'Later: no ratio means no finite optimum.', 1160, 430, m('beyond'), { size: 22, fill: COL.dim });
+    txt(p, 'Later: an added starting variable', 1160, 472, m('beyond') + .4,
+      { size: 22, fill: COL.dim });
+    txt(p, 'must reach zero.', 1160, 506, m('beyond') + .7,
+      { size: 22, fill: COL.dim });
   }],
 
   ['q2', 'Second quick check', () => {
